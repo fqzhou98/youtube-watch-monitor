@@ -95,13 +95,20 @@ async function liveTab(tabId) {
 async function claimTab(task, entry, owned) {
   const current = await liveTab(entry.tabId);
   if (current && isTaskPage(current.url, task, entry)) return current;
+  // 标签页还活着，只是地址漂了（导航没提交、页面自己跳走、播完自动接下一条）。
+  // 这是我们登记在册的后台页，就把它导航回目标地址：新开一个只会让旧页面变成没人认领的孤儿。
+  // 例外是用户已经把它切到前台——那一页归用户，宁可另开一个也不动它。
+  if (current && owned[current.id] === task.id && !current.active) return current;
   if (entry.tabId) delete owned[entry.tabId];
+  let fallback = null;
   for (const [key, taskId] of Object.entries(owned)) {
     if (taskId !== task.id) continue;
     const tab = await liveTab(Number(key));
     if (!tab) { delete owned[key]; continue; }
     if (isTaskPage(tab.url, task, entry)) { entry.tabId = tab.id; return tab; }
+    if (!fallback && !tab.active) fallback = tab;
   }
+  if (fallback) { entry.tabId = fallback.id; return fallback; }
   entry.tabId = undefined;
   return null;
 }

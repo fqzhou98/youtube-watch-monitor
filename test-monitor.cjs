@@ -120,9 +120,25 @@ async function testBackground() {
   assert.notEqual(state.taskEntries.exact.tabId, originalTabs.exact, 'closed tab gets one replacement');
   assert.equal(tabs.size, 3);
   await Promise.all(['pin', 'exact', 'member'].map(finish));
-  const pinTab = state.taskEntries.pin.tabId; tabs.get(pinTab).url = 'https://www.youtube.com/watch?v=AAAAAAAAAAA';
-  const safeStart = calls.length; await send({ type: 'check' }); assert.notEqual(state.taskEntries.pin.tabId, pinTab); assert.ok(!calls.slice(safeStart).some(c => c[0] === 'reload' && c[1] === pinTab));
-  now += 166000; await vm.runInContext('scheduler()', ctx); assert.ok(reports.some(r => r.ok === false && /超时/.test(r.error)));
+  // 专用标签页漂到了别的视频：把它导航回来就行，新开一个会留下没人认领的旧页面。
+  const driftTab = state.taskEntries.pin.tabId; tabs.get(driftTab).url = 'https://www.youtube.com/watch?v=AAAAAAAAAAA';
+  const driftCreates = calls.filter(c => c[0] === 'create').length;
+  await send({ type: 'check' });
+  assert.equal(state.taskEntries.pin.tabId, driftTab, '漂页后仍复用同一个标签页');
+  assert.equal(calls.filter(c => c[0] === 'create').length, driftCreates, '漂页不新建标签页');
+  assert.equal(new URL(tabs.get(driftTab).url).searchParams.get('v'), new URL(config.tasks[0].url).searchParams.get('v'), '漂走的页面被导航回任务目标');
+  await finish('pin');
+  // 用户把专用标签页切到前台并改看了别的视频：这一页归用户，任务另开一个，旧页面不动也不回收。
+  const takenTab = state.taskEntries.pin.tabId; tabs.get(takenTab).url = 'https://www.youtube.com/watch?v=BBBBBBBBBBB'; tabs.get(takenTab).active = true;
+  await send({ type: 'check' });
+  assert.notEqual(state.taskEntries.pin.tabId, takenTab, '用户接管的标签页让位给新用户页');
+  assert.equal(tabs.get(takenTab).url, 'https://www.youtube.com/watch?v=BBBBBBBBBBB', '用户正在看的页面不被导航');
+  assert.ok(tabs.has(takenTab), '用户正在看的页面不会被回收');
+  await finish('pin');
+  const pinTab = state.taskEntries.pin.tabId;
+  await send({ type: 'check' }); assert.equal(state.taskEntries.pin.tabId, pinTab, '让位之后的新标签页继续复用');
+  now += 166000; await vm.runInContext('scheduler()', ctx);
+  assert.ok(reports.some(r => r.ok === false && /超时/.test(r.error)));
   offline = true; const off = await finish('pin'); assert.match(off.error, /offline/); assert.equal(state.taskEntries.pin.running, true, 'failed bridge preserves pending scan'); offline = false;
   await finish('pin'); config.tasks[0].revision = 'new-revision'; await vm.runInContext('scheduler()', ctx); assert.equal(state.taskEntries.pin.revision, 'new-revision');
   const restartTabIds = Object.values(state.taskEntries).map(entry => entry.tabId);
@@ -158,7 +174,7 @@ async function testBackground() {
   assert.equal(state.taskEntries.exact, undefined, '删除的任务不再保留状态');
   assert.ok(!tabs.has(exactTab), '删除任务后它的专用后台标签页一起关闭');
   await send({ type: 'stop' }); const stopped = calls.length; await send({ type: 'check' }); assert.equal(calls.length, stopped); assert.equal(state.enabled, false);
-  console.log('PASS scheduler: 12 refresh cycles with fixed background tab IDs, no extra windows, hidden-page patch injection, clean URLs, settings/target edits, pause/resume, closed-tab replacement, user-tab protection, member redirect without a second tab, leaked duplicate reclaim, task deletion reclaims its tab, multi-task intervals, serialized reports, timeout, offline, restart');
+  console.log('PASS scheduler: 12 refresh cycles with fixed background tab IDs, no extra windows, hidden-page patch injection, clean URLs, settings/target edits, pause/resume, closed-tab replacement, drifted tab navigated back instead of reopened, user-taken tab yields a fresh one, member redirect without a second tab, leaked duplicate reclaim, task deletion reclaims its tab, multi-task intervals, serialized reports, timeout, offline, restart');
 }
 
 function testReaders() {
