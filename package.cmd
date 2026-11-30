@@ -22,8 +22,8 @@ copy /y VERSION "%OUT%\" >nul
 xcopy /e /i /y /q extension "%OUT%\extension" >nul
 xcopy /e /i /y /q docs "%OUT%\docs" >nul
 
-rem 用 make-zip.ps1 压缩，条目路径是正斜杠，Mac/Linux 解压也不会把 extension\ 当成文件名
-powershell -NoProfile -ExecutionPolicy Bypass -File make-zip.ps1 "%OUT%" "%OUT%.zip" >nul 2>&1
+rem 用 scripts\make-zip.ps1 压缩，条目路径是正斜杠，Mac/Linux 解压也不会把 extension\ 当成文件名
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-zip.ps1 "%OUT%" "%OUT%.zip" >nul 2>&1
 if exist "%OUT%.zip" (
   echo 已打包：%OUT%.zip，可直接上传到 GitHub Release。
 ) else (

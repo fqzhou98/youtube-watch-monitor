@@ -195,9 +195,9 @@
 源码即构建脚本，不需要 Visual Studio、不需要还原 NuGet 包。
 
 ```
-build.cmd      一键编译 + 跑原生自测，全部通过才替换 PinnedWatch.exe
-package.cmd    编译 + 自测 + 组装 dist\youtube-watch-monitor-<版本>\ + 生成 zip
-make-zip.ps1   package.cmd 调用的压缩脚本（保证 zip 条目用正斜杠，跨平台解压正常）
+build.cmd                     一键编译 + 跑原生自测，全部通过才替换 PinnedWatch.exe
+package.cmd                   编译 + 自测 + 组装 dist\youtube-watch-monitor-<版本>\ + 生成 zip
+scripts/make-zip.ps1          package.cmd 调用的压缩脚本（保证 zip 条目用正斜杠，跨平台解压正常）
 ```
 
 手动编译等价于：
@@ -207,28 +207,28 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe ^
   /out:PinnedWatch.exe /win32icon:icon\app.ico /resource:icon\app.ico,app.ico ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   /reference:System.Web.Extensions.dll /reference:System.Web.dll /reference:System.Security.dll ^
-  PinnedWatch.cs MonitorCore.cs CoreTests.cs
+  src\desktop\PinnedWatch.cs src\desktop\MonitorCore.cs tests\CoreTests.cs
 ```
 
 测试：
 
 ```
-PinnedWatch.exe --self-test        原生核心逻辑自测（结果写入 self-test-result.txt）
-node test-monitor.cjs              扩展端调度、读取、内容脚本测试（需要 Node.js）
+PinnedWatch.exe --self-test   原生核心逻辑自测（结果写入 self-test-result.txt）
+node tests/test-monitor.cjs   扩展端调度、读取、内容脚本测试（需要 Node.js）
 ```
 
 文件结构：
 
 ```
-PinnedWatch.cs      WinForms 界面、本地 HTTP 服务、SMTP 发送、托盘与弹窗
-MonitorCore.cs      任务模型、变化判定规则、状态存储、配置导出/导入
-CoreTests.cs        原生自测用例
-docs/img/           README 里三张任务创建规则配图（手写 SVG，纯占位示例，无真实频道或视频）
-make-icon.cjs       程序图标的绘制与导出；node make-icon.cjs 重新生成下面两处图标文件
-icon/app.ico        桌面程序图标（16/24/32/48/64 + 256），build.cmd 用 /win32icon 内嵌进 exe
-extension/          Chrome MV3 扩展（background / content / reader / inject / popup）
-extension/icons/    同一枚图标的 16 / 32 / 48 / 128 PNG，供 Chrome 工具栏与扩展页使用
-VERSION             版本号；需与 extension/manifest.json、MonitorCore.cs 中的 App.Version 一致（测试会检查）
+src/desktop/PinnedWatch.cs    WinForms 界面、本地 HTTP 服务、SMTP 发送、托盘与弹窗
+src/desktop/MonitorCore.cs    任务模型、变化判定规则、状态存储、配置导出/导入
+tests/CoreTests.cs            原生自测用例
+docs/img/                     README 里三张任务创建规则配图（手写 SVG，纯占位示例，无真实频道或视频）
+scripts/make-icon.cjs         程序图标的绘制与导出；node scripts/make-icon.cjs 重新生成下面两处图标文件
+icon/app.ico                  桌面程序图标（16/24/32/48/64 + 256），build.cmd 用 /win32icon 内嵌进 exe
+extension/                    Chrome MV3 扩展（background / content / reader / inject / popup）
+extension/icons/              同一枚图标的 16 / 32 / 48 / 128 PNG，供 Chrome 工具栏与扩展页使用
+VERSION                       版本号；需与 extension/manifest.json、src/desktop/MonitorCore.cs 中的 App.Version 一致（测试会检查）
 ```
 
 发布到 GitHub：

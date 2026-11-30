@@ -18,7 +18,7 @@ if exist icon\app.ico set ICONFLAGS=/win32icon:icon\app.ico /resource:icon\app.i
 "%CSC%" /nologo /target:winexe /out:PinnedWatch.build.exe %ICONFLAGS% ^
   /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
   /reference:System.Web.Extensions.dll /reference:System.Web.dll /reference:System.Security.dll ^
-  PinnedWatch.cs MonitorCore.cs CoreTests.cs
+  src\desktop\PinnedWatch.cs src\desktop\MonitorCore.cs tests\CoreTests.cs
 if errorlevel 1 (
   echo 编译失败，请按上面的报错行号修改源码后重跑。
   exit /b 1

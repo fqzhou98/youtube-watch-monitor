@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const os = require('node:os');
-const root = __dirname;
+const root = path.resolve(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, 'extension', name), 'utf8');
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 const playlist = 'https://www.youtube.com/playlist?list=UUMOsampleMemberList000000';
@@ -17,22 +17,23 @@ async function testBackground() {
   const config = { version: 2, forceCheck: 0, tasks: [makeTask('pin'), makeTask('exact', 'comment', 300), makeTask('member', 'members', 180)] };
   const otherPlaylist = 'https://www.youtube.com/playlist?list=UUMOotherMemberList000000';
   const pattern = value => new RegExp('^' + value.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-  const commit = () => { for (const tab of tabs.values()) if (tab.pendingURL) { tab.url = tab.pendingURL; delete tab.pendingURL; } };
+  const commit = () => { for (const tab of tabs.values()) if (tab.pendingUrl) { tab.url = tab.pendingUrl; delete tab.pendingUrl; } };
   const docMarks = new Map();
-  const addsTab = (url, options = {}) => { const tab = { id: nextId++, windowId: 1, url, active: false, muted: false, ...options }; tabs.set(tab.id, tab); docMarks.set(tab.id, { documentElement: { dataset: {} } }); return tab; };
+  const monitorMute = { muted: true, extensionId: 'unit-test', reason: 'extension' };
+  const addsTab = (url, options = {}) => { const tab = { id: nextId++, windowId: 1, url, active: false, ...options }; tabs.set(tab.id, tab); docMarks.set(tab.id, { documentElement: { dataset: {} } }); return tab; };
   const chrome = {
     storage: { local: { get: async keys => { const result = {}; for (const key of typeof keys === 'string' ? [keys] : keys) result[key] = clone(state[key]); return result; }, set: async values => Object.assign(state, clone(values)) } },
     tabs: {
       get: async id => { if (!tabs.has(id)) throw Error('closed'); return clone(tabs.get(id)); },
-      create: async options => { const tab = { id: nextId++, windowId: 1, url: options.url, active: options.active === true, muted: options.muted === true }; tabs.set(tab.id, tab); docMarks.set(tab.id, { documentElement: { dataset: {} } }); calls.push(['create', tab.id, options]); return clone(tab); },
+      create: async options => { const tab = addsTab(options.url, { active: options.active === true }); calls.push(['create', tab.id, options]); return clone(tab); },
       query: async props => [...tabs.values()].filter(tab => !props.url || pattern(props.url).test(tab.url || '')).map(clone),
       remove: async id => { if (!tabs.delete(id)) throw Error('closed'); docMarks.delete(id); calls.push(['remove', id]); },
       sendMessage: async (id, message) => calls.push(['tick', id, clone(message)]),
       reload: async id => calls.push(['reload', id]),
       update: async (id, options) => {
         const tab = tabs.get(id);
-        if (options.url) { if (defer) tab.pendingURL = options.url; else tab.url = options.url; }
-        if (options.muted !== undefined) tab.muted = options.muted;
+        if (options.url) { if (defer) tab.pendingUrl = options.url; else tab.url = options.url; }
+        if (options.muted !== undefined) tab.mutedInfo = { ...monitorMute, muted: options.muted };
         if (options.active !== undefined) tab.active = options.active;
         calls.push(['update', id, options]); return clone(tab);
       }
@@ -111,9 +112,9 @@ async function testBackground() {
   assert.equal(new URL(tabs.get(originalTabs.member).url).pathname, '/playlist', 'settings edits retain resolved member playlist');
   await finish('member');
   config.tasks[0].enabled = false; await vm.runInContext('scheduler()', ctx);
-  assert.equal(state.taskEntries.pin.tabId, originalTabs.pin, 'paused task retains its dedicated tab');
+  assert.equal(tabs.size, 2, 'disabled task releases its tab');
   config.tasks[0].enabled = true; await send({ type: 'check' });
-  assert.equal(tabs.size, 3, 'resuming tasks reuses their tabs');
+  assert.equal(tabs.size, 3, 'resuming opens exactly one tab for the enabled task');
   await Promise.all(['pin', 'exact', 'member'].map(finish));
   const strippedExact = new URL(tabs.get(originalTabs.exact).url); strippedExact.searchParams.delete('lc'); tabs.get(originalTabs.exact).url = strippedExact.href;
   await send({ type: 'check' });
@@ -137,12 +138,12 @@ async function testBackground() {
   assert.equal(calls.filter(c => c[0] === 'create').length, driftCreates, '漂页不新建标签页');
   assert.equal(new URL(tabs.get(driftTab).url).searchParams.get('v'), new URL(config.tasks[0].url).searchParams.get('v'), '漂走的页面被导航回任务目标');
   await finish('pin');
-  // 用户把专用标签页切到前台并改看了别的视频：这一页归用户，任务另开一个，旧页面不动也不回收。
-  const takenTab = state.taskEntries.pin.tabId; tabs.get(takenTab).url = 'https://www.youtube.com/watch?v=BBBBBBBBBBB'; tabs.get(takenTab).active = true;
+  const activeTab = state.taskEntries.pin.tabId; tabs.get(activeTab).url = 'https://www.youtube.com/watch?v=BBBBBBBBBBB'; tabs.get(activeTab).active = true;
   await send({ type: 'check' });
-  assert.notEqual(state.taskEntries.pin.tabId, takenTab, '用户接管的标签页让位给新用户页');
-  assert.equal(tabs.get(takenTab).url, 'https://www.youtube.com/watch?v=BBBBBBBBBBB', '用户正在看的页面不被导航');
-  assert.ok(tabs.has(takenTab), '用户正在看的页面不会被回收');
+  assert.equal(state.taskEntries.pin.tabId, activeTab, 'an active monitor tab is reused after drifting');
+  assert.equal(tabs.get(activeTab).url, config.tasks[0].url);
+  assert.equal(tabs.size, 3);
+  tabs.get(activeTab).active = false;
   await finish('pin');
   const pinTab = state.taskEntries.pin.tabId;
   await send({ type: 'check' }); assert.equal(state.taskEntries.pin.tabId, pinTab, '让位之后的新标签页继续复用');
@@ -163,21 +164,21 @@ async function testBackground() {
   const memberTab = state.taskEntries.member.tabId, sizeBefore = tabs.size, createsBefore = calls.filter(c => c[0] === 'create').length;
   assert.equal(tabs.size, sizeBefore, '换会员频道时复用同一个标签页');
   assert.equal((await send({ type: 'member-list', scanId: state.taskEntries.member.scanId, url: otherPlaylist }, senderFor('member'))).ok, true);
-  assert.equal(tabs.get(memberTab).pendingURL, otherPlaylist, '列表页在同一个标签页上打开');
+  assert.equal(tabs.get(memberTab).pendingUrl, otherPlaylist, '列表页在同一个标签页上打开');
   now += 200000; await vm.runInContext('scheduler()', ctx);
   assert.equal(calls.filter(c => c[0] === 'create').length, createsBefore, '列表页导航未提交时不多开标签页');
   assert.equal(state.taskEntries.member.tabId, memberTab, '跳转期间继续使用同一个标签页');
   assert.equal(tabs.get(memberTab).url, 'https://www.youtube.com/@otherchannel', '频道页仍算本任务自己的页面');
   defer = false; commit(); await finish('member');
   // 已经多开的历史标签页要回收，但用户自己打开的同类页面不能动。
-  const leaked = addsTab(otherPlaylist, { muted: true }), userTab = addsTab(otherPlaylist);
+  const leaked = addsTab(otherPlaylist, { mutedInfo: monitorMute }), userTab = addsTab(otherPlaylist);
   await send({ type: 'check' });
   assert.ok(!tabs.has(leaked.id), '重复的会员列表标签页被回收');
   assert.ok(tabs.has(userTab.id), '用户自己打开的会员列表不受影响');
   assert.ok(tabs.has(state.taskEntries.exact.tabId) && tabs.has(state.taskEntries.pin.tabId), '回收只针对重复页，不误伤其它任务');
   // 静音状态或注册编号丢失时，靠页面里的标记认出自己的旧监控页：带标记的回收，没标记的当作用户页。
   const marked = addsTab(otherPlaylist); docMarks.get(marked.id).documentElement.dataset.qoderMonitor = '1';
-  const stranger = addsTab(otherPlaylist);
+  const stranger = addsTab(otherPlaylist, { mutedInfo: { muted: true, reason: 'user' } });
   await send({ type: 'check' });
   assert.ok(!tabs.has(marked.id), '带页面标记的旧监控页被回收（即使没静音也没登记）');
   assert.ok(tabs.has(stranger.id), '没有标记的页面始终当作用户页');
@@ -192,16 +193,16 @@ async function testBackground() {
   assert.ok(tabs.has(orphan.id) && tabs.has(stranger.id), '收编与保护互不干扰');
   await finish('member');
   // 弹窗里的手动清理按钮：只关“确认是监控页”的重复页（登记在册、静音、或带页面标记），
-  // 活动页、保留页和用户自己打开的页面一律不动。
-  const leakMuted = addsTab(otherPlaylist, { muted: true });
+  // 保留任务当前绑定的页面和用户自己打开的普通页面。
+  const leakMuted = addsTab(otherPlaylist, { mutedInfo: monitorMute });
   const leakMarked = addsTab(otherPlaylist); docMarks.get(leakMarked.id).documentElement.dataset.qoderMonitor = '1';
   const leakRegistered = addsTab(otherPlaylist); state.ownedTabs[leakRegistered.id] = 'member';
-  const leakPin = addsTab(config.tasks[0].url, { muted: true });
-  const activeDup = addsTab(otherPlaylist, { muted: true, active: true });
+  const leakPin = addsTab(config.tasks[0].url, { mutedInfo: monitorMute });
+  const activeDup = addsTab(otherPlaylist, { mutedInfo: monitorMute, active: true });
   const cleanup = await send({ type: 'cleanup-tabs' });
-  assert.equal(cleanup.closed, 4, '清理按钮关闭确认过的重复页');
+  assert.equal(cleanup.closed, 5, '清理按钮关闭确认过的重复页');
   assert.ok(!tabs.has(leakMuted.id) && !tabs.has(leakMarked.id) && !tabs.has(leakRegistered.id) && !tabs.has(leakPin.id), '静音、标记、登记过的重复页都被关闭');
-  assert.ok(tabs.has(activeDup.id), '正在前台显示的重复页不动');
+  assert.ok(!tabs.has(activeDup.id), 'a confirmed duplicate is closed even when active');
   assert.ok(tabs.has(stranger.id) && tabs.has(userTab.id), '用户自己打开的页面不受清理影响');
   assert.ok(tabs.has(state.taskEntries.pin.tabId) && tabs.has(state.taskEntries.exact.tabId) && tabs.has(state.taskEntries.member.tabId), '三项任务的专用页都在保留名单里');
   assert.equal(state.ownedTabs[leakRegistered.id], undefined, '清理同步移除注册表里的残留编号');
@@ -214,7 +215,7 @@ async function testBackground() {
   assert.equal(state.taskEntries.exact, undefined, '删除的任务不再保留状态');
   assert.ok(!tabs.has(exactTab), '删除任务后它的专用后台标签页一起关闭');
   await send({ type: 'stop' }); const stopped = calls.length; await send({ type: 'check' }); assert.equal(calls.length, stopped); assert.equal(state.enabled, false);
-  console.log('PASS scheduler: 12 refresh cycles with fixed background tab IDs, no extra windows, hidden-page patch injection, clean URLs, settings/target edits, pause/resume, closed-tab replacement, drifted tab navigated back instead of reopened, user-taken tab yields a fresh one, member redirect without a second tab, leaked duplicate reclaim, marked-tab reclaim, orphan adoption, popup cleanup button, task deletion reclaims its tab, multi-task intervals, serialized reports, timeout, offline, restart');
+  console.log('PASS scheduler: 12 refresh cycles with fixed background tab IDs, no extra windows, hidden-page patch injection, clean URLs, settings/target edits, pause/resume, closed-tab replacement, drifted tab navigated back instead of reopened, active drifted tab is reused, member redirect without a second tab, leaked duplicate reclaim, marked-tab reclaim, orphan adoption, popup cleanup button, task deletion reclaims its tab, multi-task intervals, serialized reports, timeout, offline, restart');
 }
 
 function testReaders() {
@@ -282,7 +283,7 @@ function makeAudio() {
 async function main() {
   const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
   assert.equal(JSON.parse(read('manifest.json')).version, version, 'extension manifest carries the released version');
-  assert.ok(fs.readFileSync(path.join(root, 'MonitorCore.cs'), 'utf8').includes('public const string Version = "' + version + '"'), 'desktop program reports the same version');
+  assert.ok(fs.readFileSync(path.join(root, 'src', 'desktop', 'MonitorCore.cs'), 'utf8').includes('public const string Version = "' + version + '"'), 'desktop program reports the same version');
   JSON.parse(read('manifest.json')); for (const file of ['background.js', 'reader.js', 'content.js', 'inject.js', 'popup.js']) new vm.Script(read(file));
   const manifest = JSON.parse(read('manifest.json'));
   const iconFile = relative => path.join(root, 'extension', ...relative.split('/'));

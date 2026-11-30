@@ -1,10 +1,10 @@
 // Draws the app badge and writes icon/app.ico plus extension/icons/{16,32,48,128}.png.
-// Usage: node make-icon.cjs   (no third-party dependencies)
+// Usage: node scripts/make-icon.cjs   (no third-party dependencies)
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const root = __dirname;
+const root = path.resolve(__dirname, '..');
 const MASTER = 1024;
 
 const bgTop = [0x2b, 0x3a, 0x5c];

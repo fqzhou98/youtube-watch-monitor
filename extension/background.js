@@ -92,45 +92,32 @@ async function liveTab(tabId) {
 
 // 取回属于本任务的标签页：优先用记录的那个，其次认领注册表里的其它同类标签页。
 // 只有确实一个都不存在时才允许新建，这样“一项任务一个标签页”是结构性保证而不是运气。
-async function claimTab(task, entry, owned) {
+async function claimTab(task, entry, owned, entries) {
+  const reserved = new Set(Object.entries(entries)
+    .filter(([id]) => id !== task.id)
+    .map(([, other]) => other.tabId));
   const current = await liveTab(entry.tabId);
-  if (current && isTaskPage(current.url, task, entry)) return current;
-  // 标签页还活着，只是地址漂了（导航没提交、页面自己跳走、播完自动接下一条）。
-  // 这是我们登记在册的后台页，就把它导航回目标地址：新开一个只会让旧页面变成没人认领的孤儿。
-  // 例外是用户已经把它切到前台——那一页归用户，宁可另开一个也不动它。
-  if (current && owned[current.id] === task.id && !current.active) return current;
-  if (entry.tabId) delete owned[entry.tabId];
-  let fallback = null;
+  if (current && !reserved.has(current.id) &&
+      (owned[current.id] === task.id ||
+       (owned[current.id] === undefined && isTaskPage(current.pendingUrl || current.url, task, entry)))) return current;
   for (const [key, taskId] of Object.entries(owned)) {
-    if (taskId !== task.id) continue;
+    if (taskId !== task.id || reserved.has(Number(key))) continue;
     const tab = await liveTab(Number(key));
-    if (!tab) { delete owned[key]; continue; }
-    if (isTaskPage(tab.url, task, entry)) { entry.tabId = tab.id; return tab; }
-    if (!fallback && !tab.active) fallback = tab;
+    if (tab) return tab;
+    delete owned[key];
   }
-  if (fallback) { entry.tabId = fallback.id; return fallback; }
-  // 注册表里的编号对不上时（例如浏览器重排了标签页编号），最后再按页面特征认领一次：
-  // 只要还挂着我们的页面（静音、登记在本任务名下、或带页面标记），就绝不新开第二个。
-  try {
-    const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
-    for (const tab of tabs) {
-      if (tab.active || (owned[tab.id] !== undefined && owned[tab.id] !== task.id)) continue;
-      if (!isTaskPage(tab.url, task, entry)) continue;
-      if (tab.muted === true || owned[tab.id] === task.id || await markedAsMonitor(tab.id)) {
-        entry.tabId = tab.id;
-        owned[tab.id] = task.id;
-        return tab;
-      }
-    }
-  } catch { /* 查询失败就按没有可认领的页面处理 */ }
-  entry.tabId = undefined;
+  const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
+  for (const tab of tabs) {
+    if (reserved.has(tab.id) || owned[tab.id] !== undefined) continue;
+    if (!isTaskPage(tab.pendingUrl || tab.url, task, entry)) continue;
+    if (isOurTab(tab, owned) || await markedAsMonitor(tab.id)) return tab;
+  }
   return null;
 }
 
 function isOurTab(tab, owned) {
-  // 只回收自己创建过的标签页：注册表里有记录，或带有本扩展独有的静音标记。
-  // 用户自己打开的同一个页面（未静音）不会被关掉。
-  return owned[tab.id] !== undefined || tab.muted === true;
+  return owned[tab.id] !== undefined ||
+    (tab.mutedInfo?.muted === true && tab.mutedInfo.extensionId === chrome.runtime.id);
 }
 
 // 页面里的标记：只要这个标签页真的被我们当过监控页，DOM 上就会带着记号。
@@ -148,27 +135,24 @@ async function markedAsMonitor(tabId) {
   } catch { return false; }
 }
 
-async function closeTab(tabId, task, entry, owned) {
-  const tab = await liveTab(tabId);
-  if (!tab || tab.active || !isOurTab(tab, owned) || !isTaskPage(tab.url, task, entry)) return;
-  try { await chrome.tabs.remove(tabId); } catch { /* 可能已被关闭 */ }
-  delete owned[tabId];
-}
-
 // 清理历史遗留的重复标签页：同一项任务只保留 entry.tabId 那一个。
 async function closeLeakedTabs(tasks, entries, owned) {
+  let closed = 0;
   try {
-    const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
+    const tabs = await chrome.tabs.query({});
     const keep = new Set(Object.values(entries).map(entry => entry.tabId).filter(Boolean));
     for (const tab of tabs) {
-      if (tab.active || keep.has(tab.id)) continue;
-      const task = tasks.find(item => isTaskPage(tab.url, item, entries[item.id]));
-      if (!task) continue;
+      if (keep.has(tab.id)) continue;
+      if (owned[tab.id] === undefined &&
+          !tasks.some(task => isTaskPage(tab.pendingUrl || tab.url, task, entries[task.id]))) continue;
       if (!isOurTab(tab, owned) && !(await markedAsMonitor(tab.id))) continue;
-      try { await chrome.tabs.remove(tab.id); } catch { /* 可能已被关闭 */ }
+      try { await chrome.tabs.remove(tab.id); } catch { continue; }
       delete owned[tab.id];
+      closed++;
     }
+    if (closed) await chrome.storage.local.set({ [OWNED]: owned });
   } catch { /* 查询失败时保持现状，下次再清 */ }
+  return closed;
 }
 
 async function setSummary(tasks, entries) {
@@ -192,9 +176,7 @@ async function runScheduler(force = false) {
     if (config.forceCheck !== saved.forceCheck) force = true;
     for (const id of Object.keys(entries)) {
       const configured = config.tasks.find(task => task.id === id);
-      if (configured) { if (!configured.enabled) entries[id].running = false; continue; }
-      const previous = (saved.tasks || []).find(task => task.id === id);
-      if (previous && entries[id].tabId) await closeTab(entries[id].tabId, previous, entries[id], owned);
+      if (configured?.enabled) continue;
       delete entries[id];
     }
     // 即使这一轮所有任务都还没到点，也要把清理与重建结果落盘，避免下次又从旧状态重新推导。
@@ -226,18 +208,20 @@ async function runScheduler(force = false) {
       entries[task.id] = entry;
       await chrome.storage.local.set({ taskEntries: entries, tasks, [OWNED]: owned });
       try {
-        const tab = await claimTab(task, entry, owned);
+        const tab = await claimTab(task, entry, owned, entries);
         const targetURL = taskURL(task, entry.resolvedURL);
-        if (!tab) {
-          const created = await chrome.tabs.create({ url: targetURL, active: false });
-          entry.tabId = created.id;
-          owned[created.id] = task.id;
-        } else if (!samePage(tab.url, targetURL) ||
-          (task.mode === 'comment' && new URL(tab.url).searchParams.get('lc') !== task.commentId)) {
-          await chrome.tabs.update(tab.id, { url: targetURL });
-        } else await chrome.tabs.reload(tab.id);
+        const selected = tab || await chrome.tabs.create({ url: targetURL, active: false });
+        entry.tabId = selected.id;
         entry.tabURL = targetURL;
+        owned[selected.id] = task.id;
+        await chrome.storage.local.set({ taskEntries: entries, [OWNED]: owned });
         await chrome.tabs.update(entry.tabId, { muted: true });
+        if (tab && tab.pendingUrl !== targetURL) {
+          if (tab.pendingUrl || !samePage(tab.url, targetURL) ||
+              (task.mode === 'comment' && new URL(tab.url).searchParams.get('lc') !== task.commentId)) {
+            await chrome.tabs.update(tab.id, { url: targetURL });
+          } else await chrome.tabs.reload(tab.id);
+        }
         await markTab(entry.tabId);
       } catch (error) {
         entry.running = false;
@@ -246,7 +230,7 @@ async function runScheduler(force = false) {
       }
       await chrome.storage.local.set({ taskEntries: entries, [OWNED]: owned });
     }
-    await closeLeakedTabs(tasks, entries, owned);
+    await closeLeakedTabs([...config.tasks, ...(saved.tasks || [])], entries, owned);
     const latest = (await chrome.storage.local.get('taskEntries')).taskEntries || entries;
     await setSummary(tasks, latest);
     await chrome.storage.local.set({ forceCheck: config.forceCheck, status: tasks.length ? `已同步 ${tasks.length} 项任务，按各自间隔检查` : '当前没有启用的任务，请在桌面程序中添加或启用' });
@@ -272,56 +256,45 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   (async () => {
     if (['monitor-config', 'member-list', 'observation'].includes(message.type)) {
       return serialize(async () => {
-      const match = await senderTask(sender);
-      if (!match) return { ignored: true };
-      const { task, entry } = match;
-      if (message.type === 'monitor-config') return { task, scanId: entry.scanId };
-      if (message.scanId !== entry.scanId) return { ignored: true };
-      if (message.type === 'member-list') {
-        const resolved = new URL(message.url);
-        if (task.mode !== 'members' || resolved.origin !== 'https://www.youtube.com' || resolved.pathname !== '/playlist' || !/^UUMO[A-Za-z0-9_-]{20,}$/.test(resolved.searchParams.get('list') || '')) throw new Error('不是有效的会员专享列表');
-        entry.resolvedURL = `https://www.youtube.com/playlist?list=${encodeURIComponent(resolved.searchParams.get('list'))}`;
-        entry.resolvedKey = task.mode + '|' + task.url;
-        entry.tabURL = taskURL(task, entry.resolvedURL);
-        const saved = await chrome.storage.local.get(['taskEntries', OWNED]);
-        saved.taskEntries[task.id] = entry;
-        const owned = saved[OWNED] || {};
-        owned[sender.tab.id] = task.id;
-        await chrome.storage.local.set({ taskEntries: saved.taskEntries, [OWNED]: owned });
-        await chrome.tabs.update(sender.tab.id, { url: taskURL(task, entry.resolvedURL), muted: true });
-        await markTab(sender.tab.id);
+        const match = await senderTask(sender);
+        if (!match) return { ignored: true };
+        const { task, entry } = match;
+        if (message.type === 'monitor-config') return { task, scanId: entry.scanId };
+        if (message.scanId !== entry.scanId) return { ignored: true };
+        if (message.type === 'member-list') {
+          const resolved = new URL(message.url);
+          if (task.mode !== 'members' || resolved.origin !== 'https://www.youtube.com' || resolved.pathname !== '/playlist' || !/^UUMO[A-Za-z0-9_-]{20,}$/.test(resolved.searchParams.get('list') || '')) throw new Error('不是有效的会员专享列表');
+          entry.resolvedURL = `https://www.youtube.com/playlist?list=${encodeURIComponent(resolved.searchParams.get('list'))}`;
+          entry.resolvedKey = task.mode + '|' + task.url;
+          entry.tabURL = taskURL(task, entry.resolvedURL);
+          const saved = await chrome.storage.local.get(['taskEntries', OWNED]);
+          saved.taskEntries[task.id] = entry;
+          const owned = saved[OWNED] || {};
+          owned[sender.tab.id] = task.id;
+          await chrome.storage.local.set({ taskEntries: saved.taskEntries, [OWNED]: owned });
+          await chrome.tabs.update(sender.tab.id, { url: taskURL(task, entry.resolvedURL), muted: true });
+          await markTab(sender.tab.id);
+          return { ok: true };
+        }
+        const payload = { ...message.payload, taskId: task.id, revision: task.revision, scanId: entry.scanId };
+        const result = await request('/observe', payload);
+        const saved = await chrome.storage.local.get('taskEntries');
+        const current = saved.taskEntries?.[task.id];
+        if (current?.scanId === entry.scanId) {
+          current.running = false;
+          current.checkedAt = new Date().toISOString();
+          current.status = result.status;
+          await chrome.storage.local.set({ taskEntries: saved.taskEntries, checkedAt: current.checkedAt });
+          await setSummary(match.saved.tasks, saved.taskEntries);
+        }
         return { ok: true };
-      }
-      const payload = { ...message.payload, taskId: task.id, revision: task.revision, scanId: entry.scanId };
-      const result = await request('/observe', payload);
-      const saved = await chrome.storage.local.get('taskEntries');
-      const current = saved.taskEntries?.[task.id];
-      if (current?.scanId === entry.scanId) {
-        current.running = false;
-        current.checkedAt = new Date().toISOString();
-        current.status = result.status;
-        await chrome.storage.local.set({ taskEntries: saved.taskEntries, checkedAt: current.checkedAt });
-        await setSummary(match.saved.tasks, saved.taskEntries);
-      }
-      return { ok: true };
       });
     }
-    if (message.type === 'cleanup-tabs') {
-      const { taskEntries = {}, tasks = [], [OWNED]: owned = {} } = await chrome.storage.local.get(['taskEntries', 'tasks', OWNED]);
-      const enabledTasks = tasks.filter(task => task.enabled);
-      const keep = new Set(Object.values(taskEntries).map(entry => entry.tabId).filter(Boolean));
-      const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
-      let closed = 0;
-      for (const tab of tabs) {
-        if (tab.active || keep.has(tab.id)) continue;
-        if (!enabledTasks.some(task => isTaskPage(tab.url, task, taskEntries[task.id]))) continue;
-        if (!isOurTab(tab, owned) && !(await markedAsMonitor(tab.id))) continue;
-        try { await chrome.tabs.remove(tab.id); closed++; delete owned[tab.id]; } catch { /* 已被并发关闭 */ }
-      }
-      if (closed) await chrome.storage.local.set({ [OWNED]: owned });
-      return { ok: true, closed };
-    }
     if (sender.tab || sender.id !== chrome.runtime.id) throw new Error('无效操作来源');
+    if (message.type === 'cleanup-tabs') return serialize(async () => {
+      const { taskEntries = {}, tasks = [], [OWNED]: owned = {} } = await chrome.storage.local.get(['taskEntries', 'tasks', OWNED]);
+      return { ok: true, closed: await closeLeakedTabs(tasks, taskEntries, owned) };
+    });
     if (message.type === 'start') {
       if (!/^[a-f0-9]{64}$/.test(message.pairCode || '')) throw new Error('请粘贴本机程序提供的完整配对码');
       const health = await request('/health', undefined, message.pairCode);
