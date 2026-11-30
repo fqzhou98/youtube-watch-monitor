@@ -4,6 +4,7 @@
   const timer = setInterval(scan, 1500);
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || message.type !== 'monitor-tick') return;
+    document.documentElement.dataset.qoderMonitor = '1';
     if (scanId && message.scanId !== scanId) { respond({ ignored: true }); return; }
     scan();
     respond({ ok: true });
@@ -15,7 +16,7 @@
       if (!task) {
         const config = await chrome.runtime.sendMessage({ type: 'monitor-config' });
         if (config?.ignored) { stop(); return; }
-        if (config?.task) { task = config.task; scanId = config.scanId; }
+        if (config?.task) { task = config.task; scanId = config.scanId; document.documentElement.dataset.qoderMonitor = '1'; }
       }
       if (!task) { if (Date.now() - started > 150000) stop(); return; }
       document.querySelector('video')?.pause();

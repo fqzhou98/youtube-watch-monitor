@@ -29,5 +29,12 @@ for (const type of ['start', 'stop', 'check']) {
     } catch (error) { statusBox.textContent = error.message; }
   });
 }
+document.getElementById('cleanup').addEventListener('click', async () => {
+  statusBox.textContent = '正在清理多余页面…';
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'cleanup-tabs' });
+    statusBox.textContent = result?.error ? result.error : result?.closed ? `已关闭 ${result.closed} 个多余监控页` : '没有需要清理的多余页面';
+  } catch (error) { statusBox.textContent = error.message; }
+});
 chrome.storage.onChanged.addListener(refresh);
 refresh();

@@ -109,6 +109,20 @@ async function claimTab(task, entry, owned) {
     if (!fallback && !tab.active) fallback = tab;
   }
   if (fallback) { entry.tabId = fallback.id; return fallback; }
+  // 注册表里的编号对不上时（例如浏览器重排了标签页编号），最后再按页面特征认领一次：
+  // 只要还挂着我们的页面（静音、登记在本任务名下、或带页面标记），就绝不新开第二个。
+  try {
+    const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
+    for (const tab of tabs) {
+      if (tab.active || (owned[tab.id] !== undefined && owned[tab.id] !== task.id)) continue;
+      if (!isTaskPage(tab.url, task, entry)) continue;
+      if (tab.muted === true || owned[tab.id] === task.id || await markedAsMonitor(tab.id)) {
+        entry.tabId = tab.id;
+        owned[tab.id] = task.id;
+        return tab;
+      }
+    }
+  } catch { /* 查询失败就按没有可认领的页面处理 */ }
   entry.tabId = undefined;
   return null;
 }
@@ -117,6 +131,21 @@ function isOurTab(tab, owned) {
   // 只回收自己创建过的标签页：注册表里有记录，或带有本扩展独有的静音标记。
   // 用户自己打开的同一个页面（未静音）不会被关掉。
   return owned[tab.id] !== undefined || tab.muted === true;
+}
+
+// 页面里的标记：只要这个标签页真的被我们当过监控页，DOM 上就会带着记号。
+// 它不依赖标签页编号和静音状态——浏览器重排编号、静音状态丢失时仍然认得出来。
+async function markTab(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, func: () => { document.documentElement.dataset.qoderMonitor = '1'; } });
+  } catch { /* 页面还没加载出来；content.js 收到下一轮 tick 时会补上标记 */ }
+}
+
+async function markedAsMonitor(tabId) {
+  try {
+    const [hit] = await chrome.scripting.executeScript({ target: { tabId }, func: () => document.documentElement?.dataset?.qoderMonitor === '1' });
+    return hit?.result === true;
+  } catch { return false; }
 }
 
 async function closeTab(tabId, task, entry, owned) {
@@ -132,9 +161,10 @@ async function closeLeakedTabs(tasks, entries, owned) {
     const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
     const keep = new Set(Object.values(entries).map(entry => entry.tabId).filter(Boolean));
     for (const tab of tabs) {
-      if (tab.active || keep.has(tab.id) || !isOurTab(tab, owned)) continue;
+      if (tab.active || keep.has(tab.id)) continue;
       const task = tasks.find(item => isTaskPage(tab.url, item, entries[item.id]));
       if (!task) continue;
+      if (!isOurTab(tab, owned) && !(await markedAsMonitor(tab.id))) continue;
       try { await chrome.tabs.remove(tab.id); } catch { /* 可能已被关闭 */ }
       delete owned[tab.id];
     }
@@ -208,6 +238,7 @@ async function runScheduler(force = false) {
         } else await chrome.tabs.reload(tab.id);
         entry.tabURL = targetURL;
         await chrome.tabs.update(entry.tabId, { muted: true });
+        await markTab(entry.tabId);
       } catch (error) {
         entry.running = false;
         entry.status = `加载失败：${error.message}`;
@@ -258,6 +289,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         owned[sender.tab.id] = task.id;
         await chrome.storage.local.set({ taskEntries: saved.taskEntries, [OWNED]: owned });
         await chrome.tabs.update(sender.tab.id, { url: taskURL(task, entry.resolvedURL), muted: true });
+        await markTab(sender.tab.id);
         return { ok: true };
       }
       const payload = { ...message.payload, taskId: task.id, revision: task.revision, scanId: entry.scanId };
@@ -273,6 +305,21 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       }
       return { ok: true };
       });
+    }
+    if (message.type === 'cleanup-tabs') {
+      const { taskEntries = {}, tasks = [], [OWNED]: owned = {} } = await chrome.storage.local.get(['taskEntries', 'tasks', OWNED]);
+      const enabledTasks = tasks.filter(task => task.enabled);
+      const keep = new Set(Object.values(taskEntries).map(entry => entry.tabId).filter(Boolean));
+      const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
+      let closed = 0;
+      for (const tab of tabs) {
+        if (tab.active || keep.has(tab.id)) continue;
+        if (!enabledTasks.some(task => isTaskPage(tab.url, task, taskEntries[task.id]))) continue;
+        if (!isOurTab(tab, owned) && !(await markedAsMonitor(tab.id))) continue;
+        try { await chrome.tabs.remove(tab.id); closed++; delete owned[tab.id]; } catch { /* 已被并发关闭 */ }
+      }
+      if (closed) await chrome.storage.local.set({ [OWNED]: owned });
+      return { ok: true, closed };
     }
     if (sender.tab || sender.id !== chrome.runtime.id) throw new Error('无效操作来源');
     if (message.type === 'start') {

@@ -18,14 +18,15 @@ async function testBackground() {
   const otherPlaylist = 'https://www.youtube.com/playlist?list=UUMOotherMemberList000000';
   const pattern = value => new RegExp('^' + value.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
   const commit = () => { for (const tab of tabs.values()) if (tab.pendingURL) { tab.url = tab.pendingURL; delete tab.pendingURL; } };
-  const addsTab = (url, options = {}) => { const tab = { id: nextId++, windowId: 1, url, active: false, muted: false, ...options }; tabs.set(tab.id, tab); return tab; };
+  const docMarks = new Map();
+  const addsTab = (url, options = {}) => { const tab = { id: nextId++, windowId: 1, url, active: false, muted: false, ...options }; tabs.set(tab.id, tab); docMarks.set(tab.id, { documentElement: { dataset: {} } }); return tab; };
   const chrome = {
     storage: { local: { get: async keys => { const result = {}; for (const key of typeof keys === 'string' ? [keys] : keys) result[key] = clone(state[key]); return result; }, set: async values => Object.assign(state, clone(values)) } },
     tabs: {
       get: async id => { if (!tabs.has(id)) throw Error('closed'); return clone(tabs.get(id)); },
-      create: async options => { const tab = { id: nextId++, windowId: 1, url: options.url, active: options.active === true, muted: options.muted === true }; tabs.set(tab.id, tab); calls.push(['create', tab.id, options]); return clone(tab); },
+      create: async options => { const tab = { id: nextId++, windowId: 1, url: options.url, active: options.active === true, muted: options.muted === true }; tabs.set(tab.id, tab); docMarks.set(tab.id, { documentElement: { dataset: {} } }); calls.push(['create', tab.id, options]); return clone(tab); },
       query: async props => [...tabs.values()].filter(tab => !props.url || pattern(props.url).test(tab.url || '')).map(clone),
-      remove: async id => { if (!tabs.delete(id)) throw Error('closed'); calls.push(['remove', id]); },
+      remove: async id => { if (!tabs.delete(id)) throw Error('closed'); docMarks.delete(id); calls.push(['remove', id]); },
       sendMessage: async (id, message) => calls.push(['tick', id, clone(message)]),
       reload: async id => calls.push(['reload', id]),
       update: async (id, options) => {
@@ -43,16 +44,24 @@ async function testBackground() {
     },
     alarms: { create: async (name, options) => calls.push(['alarm', name, options]), clear: async name => calls.push(['clear', name]), onAlarm: { addListener: cb => { alarm = cb; } } },
     webNavigation: { onCommitted: { addListener: cb => { committed = cb; } } },
-    scripting: { executeScript: async options => calls.push(['inject', options.target.tabId, options.world, options.injectImmediately]) },
+    scripting: { executeScript: async options => {
+      calls.push(['inject', options.target.tabId, options.world, options.injectImmediately]);
+      if (typeof options.func !== 'function') return [];
+      const doc = docMarks.get(options.target.tabId);
+      if (!doc) return [{ result: false }];
+      const saved = sandbox.document; sandbox.document = doc;
+      try { return [{ result: options.func() }]; } finally { sandbox.document = saved; }
+    } },
     action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
     runtime: { id: 'unit-test', onMessage: { listener: undefined, addListener: cb => { handler = cb; } }, onStartup: { addListener: cb => { startup = cb; } }, onInstalled: { addListener() {} } }
   };
   chrome.tabs.onRemoved = { addListener: cb => { removed = cb; } };
-  const ctx = vm.createContext({ chrome, URL, AbortSignal, crypto, setInterval: cb => { pump = cb; return 1; }, clearInterval: () => { pump = undefined; }, Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }, fetch: async (url, options) => {
+  const sandbox = { chrome, URL, AbortSignal, crypto, setInterval: cb => { pump = cb; return 1; }, clearInterval: () => { pump = undefined; }, Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }, fetch: async (url, options) => {
     if (offline) throw Error('offline'); assert.equal(options.headers['X-Monitor-Token'], 'b'.repeat(64));
     if (url.endsWith('/observe')) reports.push(JSON.parse(options.body));
     return { ok: true, json: async () => url.endsWith('/tasks') ? clone(config) : { version: 2, status: 'accepted' } };
-  } });
+  } };
+  const ctx = vm.createContext(sandbox);
   vm.runInContext(read('background.js'), ctx);
   const send = (message, sender = { id: 'unit-test' }) => new Promise(resolve => handler(message, sender, resolve));
   const senderFor = id => ({ id: 'unit-test', tab: clone(tabs.get(state.taskEntries[id].tabId)) });
@@ -87,7 +96,7 @@ async function testBackground() {
   assert.ok(calls.some(c => c[0] === 'inject' && c[1] === state.taskEntries.pin.tabId && c[2] === 'MAIN' && c[3] === true), 'comment tabs are patched before page scripts run');
   await committed({ tabId: state.taskEntries.member.tabId, frameId: 0 });
   await committed({ tabId: state.taskEntries.exact.tabId, frameId: 1 }); await settle();
-  assert.equal(calls.filter(c => c[0] === 'inject').length, 1, 'playlist tabs and subframes stay untouched');
+  assert.equal(calls.filter(c => c[0] === 'inject' && c[2] === 'MAIN').length, 1, 'playlist tabs and subframes stay untouched');
   assert.equal((await send({ type: 'monitor-config' }, { id: 'unit-test', tab: { id: 9999, url: config.tasks[0].url } })).ignored, true, 'ordinary matching page is not a monitoring tab');
   for (let cycle = 0; cycle < 12; cycle++) {
     now += 301000; await vm.runInContext('scheduler()', ctx);
@@ -166,6 +175,37 @@ async function testBackground() {
   assert.ok(!tabs.has(leaked.id), '重复的会员列表标签页被回收');
   assert.ok(tabs.has(userTab.id), '用户自己打开的会员列表不受影响');
   assert.ok(tabs.has(state.taskEntries.exact.tabId) && tabs.has(state.taskEntries.pin.tabId), '回收只针对重复页，不误伤其它任务');
+  // 静音状态或注册编号丢失时，靠页面里的标记认出自己的旧监控页：带标记的回收，没标记的当作用户页。
+  const marked = addsTab(otherPlaylist); docMarks.get(marked.id).documentElement.dataset.qoderMonitor = '1';
+  const stranger = addsTab(otherPlaylist);
+  await send({ type: 'check' });
+  assert.ok(!tabs.has(marked.id), '带页面标记的旧监控页被回收（即使没静音也没登记）');
+  assert.ok(tabs.has(stranger.id), '没有标记的页面始终当作用户页');
+  await finish('member');
+  // 注册编号失效时按页面特征收编：同目标页的旧监控页被认领回来，而不是另开一个。
+  const orphan = addsTab(otherPlaylist); docMarks.get(orphan.id).documentElement.dataset.qoderMonitor = '1';
+  tabs.delete(state.taskEntries.member.tabId);
+  const adoptCreates = calls.filter(c => c[0] === 'create').length;
+  await send({ type: 'check' });
+  assert.equal(state.taskEntries.member.tabId, orphan.id, '编号失效时收编带标记的旧页面');
+  assert.equal(calls.filter(c => c[0] === 'create').length, adoptCreates, '收编时不开新标签页');
+  assert.ok(tabs.has(orphan.id) && tabs.has(stranger.id), '收编与保护互不干扰');
+  await finish('member');
+  // 弹窗里的手动清理按钮：只关“确认是监控页”的重复页（登记在册、静音、或带页面标记），
+  // 活动页、保留页和用户自己打开的页面一律不动。
+  const leakMuted = addsTab(otherPlaylist, { muted: true });
+  const leakMarked = addsTab(otherPlaylist); docMarks.get(leakMarked.id).documentElement.dataset.qoderMonitor = '1';
+  const leakRegistered = addsTab(otherPlaylist); state.ownedTabs[leakRegistered.id] = 'member';
+  const leakPin = addsTab(config.tasks[0].url, { muted: true });
+  const activeDup = addsTab(otherPlaylist, { muted: true, active: true });
+  const cleanup = await send({ type: 'cleanup-tabs' });
+  assert.equal(cleanup.closed, 4, '清理按钮关闭确认过的重复页');
+  assert.ok(!tabs.has(leakMuted.id) && !tabs.has(leakMarked.id) && !tabs.has(leakRegistered.id) && !tabs.has(leakPin.id), '静音、标记、登记过的重复页都被关闭');
+  assert.ok(tabs.has(activeDup.id), '正在前台显示的重复页不动');
+  assert.ok(tabs.has(stranger.id) && tabs.has(userTab.id), '用户自己打开的页面不受清理影响');
+  assert.ok(tabs.has(state.taskEntries.pin.tabId) && tabs.has(state.taskEntries.exact.tabId) && tabs.has(state.taskEntries.member.tabId), '三项任务的专用页都在保留名单里');
+  assert.equal(state.ownedTabs[leakRegistered.id], undefined, '清理同步移除注册表里的残留编号');
+  assert.equal((await send({ type: 'cleanup-tabs' })).closed, 0, '再次清理没有多余页面可关');
   const doomed = state.taskEntries.pin.tabId; tabs.delete(doomed); await removed(doomed); await settle();
   assert.equal(state.ownedTabs[doomed], undefined, '关闭的标签页从注册表移除');
   const exactTab = state.taskEntries.exact.tabId;
@@ -174,7 +214,7 @@ async function testBackground() {
   assert.equal(state.taskEntries.exact, undefined, '删除的任务不再保留状态');
   assert.ok(!tabs.has(exactTab), '删除任务后它的专用后台标签页一起关闭');
   await send({ type: 'stop' }); const stopped = calls.length; await send({ type: 'check' }); assert.equal(calls.length, stopped); assert.equal(state.enabled, false);
-  console.log('PASS scheduler: 12 refresh cycles with fixed background tab IDs, no extra windows, hidden-page patch injection, clean URLs, settings/target edits, pause/resume, closed-tab replacement, drifted tab navigated back instead of reopened, user-taken tab yields a fresh one, member redirect without a second tab, leaked duplicate reclaim, task deletion reclaims its tab, multi-task intervals, serialized reports, timeout, offline, restart');
+  console.log('PASS scheduler: 12 refresh cycles with fixed background tab IDs, no extra windows, hidden-page patch injection, clean URLs, settings/target edits, pause/resume, closed-tab replacement, drifted tab navigated back instead of reopened, user-taken tab yields a fresh one, member redirect without a second tab, leaked duplicate reclaim, marked-tab reclaim, orphan adoption, popup cleanup button, task deletion reclaims its tab, multi-task intervals, serialized reports, timeout, offline, restart');
 }
 
 function testReaders() {
@@ -187,7 +227,7 @@ function testReaders() {
     return null;
   } });
   const card = (id, index, badge = '会员专享', title = '会员标题') => ({ querySelectorAll: () => badge ? [{ textContent: badge }] : [], querySelector: () => ({ textContent: title, getAttribute: () => `/watch?v=${id}&index=${index}` }) });
-  const ctx = vm.createContext({ URL, location: { href: playlist }, document: { createTextNode: value => value, querySelector: () => loaded ? {} : null, querySelectorAll: selector => selector.startsWith('yt-lockup') ? cards : selector.startsWith('a[href') ? [{ getAttribute: () => playlist }] : selector.includes('ytd-comment-view') ? containers : threads } });
+  const ctx = vm.createContext({ URL, location: { href: playlist }, document: { documentElement: { dataset: {} }, createTextNode: value => value, querySelector: () => loaded ? {} : null, querySelectorAll: selector => selector.startsWith('yt-lockup') ? cards : selector.startsWith('a[href') ? [{ getAttribute: () => playlist }] : selector.includes('ytd-comment-view') ? containers : threads } });
   vm.runInContext(read('reader.js'), ctx); const readers = ctx.WatchReaders;
   threads = [comment('UgsyntheticComment00000001', ' old  body ', true, 'symbol')]; containers = threads;
   assert.equal(readers.comments(makeTask('p')).comment.text, 'old body symbol');
@@ -208,7 +248,7 @@ async function testContent(kind) {
   let now = 0, callback, listener, stopped = false, attempts = 0, pauses = 0, scrolls = 0;
   const task = makeTask('content', kind === 'members' || kind === 'redirect' ? 'members' : 'pinned'); const messages = [];
   const ctx = vm.createContext({ URL, window: { scrollBy() {} }, Date: { now: () => now }, location: { href: kind === 'redirect' ? task.url : task.mode === 'members' ? playlist : task.url, pathname: kind === 'redirect' ? '/@samplechannel' : task.mode === 'members' ? '/playlist' : '/watch' }, setInterval: cb => { callback = cb; return 1; }, clearInterval: () => { stopped = true; },
-    document: { querySelector: selector => selector === 'video' ? { pause() { pauses++; } } : kind === 'slow-comments' && now < 12000 ? null : { querySelector: () => kind === 'slow-comments' && scrolls === 0 ? null : {}, scrollIntoView() { scrolls++; } } },
+    document: { documentElement: { dataset: {} }, querySelector: selector => selector === 'video' ? { pause() { pauses++; } } : kind === 'slow-comments' && now < 12000 ? null : { querySelector: () => kind === 'slow-comments' && scrolls === 0 ? null : {}, scrollIntoView() { scrolls++; } } },
     WatchReaders: { memberList: () => playlist, comments: () => kind === 'offline' || (kind === 'background-delayed' && now < 120000) || (kind === 'slow-comments' && scrolls === 0) ? { ready: false, reason: 'loading' } : { ready: true, comment: { id: task.commentId, text: 'body' } }, members: () => ({ ready: true, videos: [{ id: 'AAAAAAAAAAA', title: '会员', memberOnly: true }], sourceUrl: playlist }) },
     chrome: { runtime: { id: 'content-test', onMessage: { addListener: cb => { listener = cb; } }, sendMessage: async message => { messages.push(clone(message)); if (message.type === 'monitor-config') return kind === 'ordinary' ? { ignored: true } : { task, scanId: 'scan-content' }; if (kind === 'retry' && message.type === 'observation' && attempts++ === 0) throw Error('temporary'); return { ok: true }; } } }
   });
@@ -261,7 +301,7 @@ async function main() {
 }
 
 if (process.argv.includes('--serve')) {
-  const mock = `const sample={enabled:false,status:'测试环境：未启动',summary:[{name:'博主置顶评论',mode:'pinned',intervalSeconds:120,status:'等待检查'},{name:'会员新视频',mode:'members',intervalSeconds:180,status:'已建立基准，历史视频不提醒'}]};const listeners=[];globalThis.chrome={storage:{local:{get:async()=>({...sample})},onChanged:{addListener:f=>listeners.push(f)}},runtime:{sendMessage:async m=>{if(m.type==='start'){sample.enabled=true;sample.status='测试环境：已恢复现有配对';}if(m.type==='stop'){sample.enabled=false;sample.status='测试环境：全部暂停';}if(m.type==='check'){sample.status=sample.enabled?'测试环境：检查完成':'测试环境：未启动';}listeners.forEach(f=>f());return {ok:true};}}};`;
+  const mock = `const sample={enabled:false,status:'测试环境：未启动',summary:[{name:'博主置顶评论',mode:'pinned',intervalSeconds:120,status:'等待检查'},{name:'会员新视频',mode:'members',intervalSeconds:180,status:'已建立基准，历史视频不提醒'}]};const listeners=[];globalThis.chrome={storage:{local:{get:async()=>({...sample})},onChanged:{addListener:f=>listeners.push(f)}},runtime:{sendMessage:async m=>{if(m.type==='start'){sample.enabled=true;sample.status='测试环境：已恢复现有配对';}if(m.type==='stop'){sample.enabled=false;sample.status='测试环境：全部暂停';}if(m.type==='check'){sample.status=sample.enabled?'测试环境：检查完成':'测试环境：未启动';}if(m.type==='cleanup-tabs'){sample.status='测试环境：没有需要清理的多余页面';listeners.forEach(f=>f());return {ok:true,closed:0};}listeners.forEach(f=>f());return {ok:true};}}};`;
   const routes = { '/': ['text/html; charset=utf-8', read('popup.html').replace('<script src="popup.js">', '<script src="mock-chrome.js"></script><script src="popup.js">')], '/popup.css': ['text/css; charset=utf-8', read('popup.css')], '/popup.js': ['application/javascript; charset=utf-8', read('popup.js')], '/mock-chrome.js': ['application/javascript; charset=utf-8', mock] };
   http.createServer((req, res) => { const route = routes[req.url]; res.writeHead(route ? 200 : 404, { 'Content-Type': route?.[0] || 'text/plain' }); res.end(route?.[1] || 'Not found'); }).listen(18965, '127.0.0.1', () => console.log('Popup test server ready on 127.0.0.1:18965; mock only, no secrets or email'));
 } else main().catch(error => { console.error(error); process.exitCode = 1; });
