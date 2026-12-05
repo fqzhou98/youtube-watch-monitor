@@ -19,3 +19,6 @@ icon/app-preview.png
 
 # 本地维护任务
 /.scratch/
+
+# 本地跨会话交接
+/docs/maintenance/HANDOFF.md
