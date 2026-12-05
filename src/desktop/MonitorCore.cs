@@ -143,7 +143,7 @@ public static class Migration {
 
 public static class App {
     // 发布时三处版本号需一致：此处、VERSION 文件、extension/manifest.json（测试会检查）。
-    public const string Version = "3.0.0";
+    public const string Version = "3.0.1";
     public const string ConfigApp = "youtube-watch-monitor";
 }
 

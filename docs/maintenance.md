@@ -37,3 +37,15 @@
 ## 工程运行
 
 以 [README 的开发者章节](../README.md#七给开发者自己编译与测试) 为入口。桌面端使用 .NET Framework 的 C# 编译器和 WinForms，扩展使用 Chrome Manifest V3。运行时启动 `PinnedWatch.exe`，在浏览器加载 `extension/` 并配对。开发时用 `build.cmd` 编译和运行原生自测，用 `node tests/test-monitor.cjs` 验证扩展。发布前同步三个版本号（`VERSION`、扩展 manifest、桌面端 `App.Version`），执行 `package.cmd` 并将输出的 ZIP 附加到 GitHub Release。
+
+## 日常开发与发布
+
+- 新需求先澄清业务与验收，再拆分 Issue。用独立分支实施、测试和审查，最后提交 PR。
+- Bug 先复现再加回归。架构优化先记录证据、影响和风险，确认范围后分阶段实施。
+- 自动检查见 [Windows CI](../.github/workflows/windows-ci.yml)，覆盖桌面自测、扩展模拟测试、无头 Chrome 弹窗检查和 ZIP 构建。真实账号、会员内容、SMTP 送达和浏览器跨会话恢复仍需按风险手工验证。修改协议或持久化时优先补过期观测、部分写入失败和重启恢复场景。
+- 发布前更新 [CHANGELOG](../CHANGELOG.md)，同步三个版本号。兼容修复与维护用 PATCH，兼容新增用 MINOR，不兼容变更用 MAJOR。检查 PR 和打包结果，经维护者确认后合并，在合并提交创建新标签，上传对应 ZIP 并核对线上文件。发布后按需复盘和交接。
+- 多仓库任务达到需要统一排序的规模时，可评估 GitHub Projects。建议以 Issue 为来源，统一 Backlog、Ready、In Progress、Review、Done，并跟踪优先级、类型、仓库及目标版本。具体看板另行确认。
+
+## Handoff 记录
+
+临时记录按 handoff 技能输出到系统临时目录；项目内交接更新 `docs/maintenance/HANDOFF.md` 并由 Git 忽略。记录带时区的日期时间、项目与目标、Issue/PR、分支和 HEAD、已完成与待办、关键路径和修改理由、已确认业务规则与技术决策、编译和测试结果、未提交改动、已知风险、未经验证项、下一步、推荐技能及文档入口。跨设备使用 Issue、分支和提交保存经授权的脱敏摘要。

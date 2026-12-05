@@ -192,6 +192,8 @@
 
 ## 七、给开发者：自己编译与测试
 
+维护流程见[系统维护指南](docs/maintenance.md)，版本变化见[变更记录](CHANGELOG.md)。
+
 源码即构建脚本，不需要 Visual Studio、不需要还原 NuGet 包。
 
 ```
