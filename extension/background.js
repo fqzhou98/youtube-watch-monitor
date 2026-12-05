@@ -106,10 +106,11 @@ async function claimTab(task, entry, owned, entries) {
     if (tab) return tab;
     delete owned[key];
   }
-  const tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' });
+  // Chrome can expose restored or navigating pages only through pendingUrl.
+  const tabs = await chrome.tabs.query({});
   for (const tab of tabs) {
     if (reserved.has(tab.id) || owned[tab.id] !== undefined) continue;
-    if (!isTaskPage(tab.pendingUrl || tab.url, task, entry)) continue;
+    if (!isTaskPage(tab.pendingUrl, task, entry) && !isTaskPage(tab.url, task, entry)) continue;
     if (isOurTab(tab, owned) || await markedAsMonitor(tab.id)) return tab;
   }
   return null;
@@ -210,13 +211,15 @@ async function runScheduler(force = false) {
       try {
         const tab = await claimTab(task, entry, owned, entries);
         const targetURL = taskURL(task, entry.resolvedURL);
-        const selected = tab || await chrome.tabs.create({ url: targetURL, active: false });
+        const selected = tab || await chrome.tabs.create({ url: 'about:blank', active: false });
         entry.tabId = selected.id;
         entry.tabURL = targetURL;
         owned[selected.id] = task.id;
         await chrome.storage.local.set({ taskEntries: entries, [OWNED]: owned });
         await chrome.tabs.update(entry.tabId, { muted: true });
-        if (tab && tab.pendingUrl !== targetURL) {
+        if (!tab) {
+          await chrome.tabs.update(selected.id, { url: targetURL });
+        } else if (tab.pendingUrl !== targetURL) {
           if (tab.pendingUrl || !samePage(tab.url, targetURL) ||
               (task.mode === 'comment' && new URL(tab.url).searchParams.get('lc') !== task.commentId)) {
             await chrome.tabs.update(tab.id, { url: targetURL });

@@ -185,9 +185,15 @@ async function testBackground() {
   await finish('member');
   // 注册编号失效时按页面特征收编：同目标页的旧监控页被认领回来，而不是另开一个。
   const orphan = addsTab(otherPlaylist); docMarks.get(orphan.id).documentElement.dataset.qoderMonitor = '1';
+  const restored = addsTab('about:blank', { pendingUrl: config.tasks[0].url, mutedInfo: monitorMute });
+  const oldPin = state.taskEntries.pin.tabId;
+  await finish('pin');
+  tabs.delete(oldPin);
   tabs.delete(state.taskEntries.member.tabId);
   const adoptCreates = calls.filter(c => c[0] === 'create').length;
   await send({ type: 'check' });
+  assert.equal(state.taskEntries.pin.tabId, restored.id, 'a restoring task tab with only pendingUrl is reused');
+  commit();
   assert.equal(state.taskEntries.member.tabId, orphan.id, '编号失效时收编带标记的旧页面');
   assert.equal(calls.filter(c => c[0] === 'create').length, adoptCreates, '收编时不开新标签页');
   assert.ok(tabs.has(orphan.id) && tabs.has(stranger.id), '收编与保护互不干扰');
@@ -247,9 +253,11 @@ function testReaders() {
 
 async function testContent(kind) {
   let now = 0, callback, listener, stopped = false, attempts = 0, pauses = 0, scrolls = 0;
+  const media = { tagName: 'VIDEO', muted: false, autoplay: true, preload: 'auto', pause() { pauses++; } };
+  const events = new Map();
   const task = makeTask('content', kind === 'members' || kind === 'redirect' ? 'members' : 'pinned'); const messages = [];
   const ctx = vm.createContext({ URL, window: { scrollBy() {} }, Date: { now: () => now }, location: { href: kind === 'redirect' ? task.url : task.mode === 'members' ? playlist : task.url, pathname: kind === 'redirect' ? '/@samplechannel' : task.mode === 'members' ? '/playlist' : '/watch' }, setInterval: cb => { callback = cb; return 1; }, clearInterval: () => { stopped = true; },
-    document: { documentElement: { dataset: {} }, querySelector: selector => selector === 'video' ? { pause() { pauses++; } } : kind === 'slow-comments' && now < 12000 ? null : { querySelector: () => kind === 'slow-comments' && scrolls === 0 ? null : {}, scrollIntoView() { scrolls++; } } },
+    document: { documentElement: { dataset: {} }, addEventListener: (type, listener) => events.set(type, listener), querySelector: selector => selector === 'video' ? media : kind === 'slow-comments' && now < 12000 ? null : { querySelector: () => kind === 'slow-comments' && scrolls === 0 ? null : {}, scrollIntoView() { scrolls++; } } },
     WatchReaders: { memberList: () => playlist, comments: () => kind === 'offline' || (kind === 'background-delayed' && now < 120000) || (kind === 'slow-comments' && scrolls === 0) ? { ready: false, reason: 'loading' } : { ready: true, comment: { id: task.commentId, text: 'body' } }, members: () => ({ ready: true, videos: [{ id: 'AAAAAAAAAAA', title: '会员', memberOnly: true }], sourceUrl: playlist }) },
     chrome: { runtime: { id: 'content-test', onMessage: { addListener: cb => { listener = cb; } }, sendMessage: async message => { messages.push(clone(message)); if (message.type === 'monitor-config') return kind === 'ordinary' ? { ignored: true } : { task, scanId: 'scan-content' }; if (kind === 'retry' && message.type === 'observation' && attempts++ === 0) throw Error('temporary'); return { ok: true }; } } }
   });
@@ -262,6 +270,15 @@ async function testContent(kind) {
     } else await callback();
   }
   assert.equal(stopped, true);
+  if (kind === 'normal') {
+    assert.equal(media.muted, true);
+    assert.equal(media.preload, 'none');
+    media.muted = false;
+    const beforePlay = pauses;
+    events.get('play')({ target: media });
+    assert.equal(media.muted, true);
+    assert.equal(pauses, beforePlay + 1, 'playback is paused even after a scan finishes');
+  }
   if (kind === 'ordinary') {
     assert.equal(pauses, 0, 'ordinary YouTube playback is untouched');
     assert.equal(scrolls, 0, 'ordinary YouTube scroll position is untouched');

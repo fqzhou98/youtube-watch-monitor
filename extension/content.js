@@ -9,6 +9,17 @@
     scan();
     respond({ ok: true });
   });
+  function pauseVideo(video) {
+    video.autoplay = false;
+    video.preload = 'none';
+    video.muted = true;
+    video.pause();
+  }
+
+  function preventPlayback(event) {
+    if (event.target?.tagName === 'VIDEO') pauseVideo(event.target);
+  }
+
   async function scan() {
     if (finished || busy) return;
     busy = true;
@@ -16,10 +27,16 @@
       if (!task) {
         const config = await chrome.runtime.sendMessage({ type: 'monitor-config' });
         if (config?.ignored) { stop(); return; }
-        if (config?.task) { task = config.task; scanId = config.scanId; document.documentElement.dataset.qoderMonitor = '1'; }
+        if (config?.task) {
+          task = config.task;
+          scanId = config.scanId;
+          document.documentElement.dataset.qoderMonitor = '1';
+          document.addEventListener('play', preventPlayback, true);
+        }
       }
       if (!task) { if (Date.now() - started > 150000) stop(); return; }
-      document.querySelector('video')?.pause();
+      const video = document.querySelector('video');
+      if (video) pauseVideo(video);
       if (Date.now() - started > 150000) {
         await finish({ ok: false, error: reason || '页面未能稳定读取，请检查网络、登录、会员资格或目标链接' });
         return;
