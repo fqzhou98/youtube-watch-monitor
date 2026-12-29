@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS heartbeat (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  scheduled_ms INTEGER NOT NULL
+);

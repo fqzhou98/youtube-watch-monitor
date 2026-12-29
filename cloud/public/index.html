@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>YouTube 监控助手 · 云端管理</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css?v=8">
+  <script type="module" src="/app.js?v=8"></script>
+</head>
+<body>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="play" viewBox="0 0 24 24">
+      <rect x="2" y="5" width="20" height="14" rx="4"/>
+      <path d="m10 9 5 3-5 3Z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="bubble" viewBox="0 0 24 24">
+      <path d="M7 18 3 21V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7Z"/>
+      <path d="M8 9h8m-8 4h5"/>
+    </symbol>
+    <symbol id="mail" viewBox="0 0 24 24">
+      <rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>
+    </symbol>
+    <symbol id="wechat" viewBox="0 0 24 24">
+      <path d="M7 15 4 17l1-3a6 6 0 0 1-3-5c0-3.5 3.6-6 8-6 3.6 0 6.5 1.8 7.5 4.5M9 15a6.5 5.5 0 1 1 11 4l1 2.5-3.5-1.3A6.5 5.5 0 0 1 9 15Z"/>
+      <path d="M7 8h.2m5.3 0h.2m.8 6h.2m4 0h.2" stroke-width="2.3"/>
+    </symbol>
+    <symbol id="clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    </symbol>
+    <symbol id="refresh" viewBox="0 0 24 24">
+      <path d="M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6m6 4a9 9 0 0 1-16 5l-2-3m0 6v-6h6"/>
+    </symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24">
+      <path d="M14 4h6v6m0-6L10 14m0-9H5v14h14v-5"/>
+    </symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24">
+      <path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1Zm10-10 5 5"/>
+    </symbol>
+    <symbol id="logout-icon" viewBox="0 0 24 24">
+      <path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/>
+    </symbol>
+  </svg>
+
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg width="36" height="36" aria-hidden="true" viewBox="0 0 36 36" fill="none">
+          <path d="M33 18a15 15 0 1 1-5-11" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M14 10.5a1 1 0 0 1 1.5-.9L27 17a1.2 1.2 0 0 1 0 2l-11.5 7.4a1 1 0 0 1-1.5-.9Z" fill="currentColor"/>
+          <circle cx="32.5" cy="11.5" r="2.8" fill="#e64242"/>
+        </svg>
+        YouTube 监控助手<span>云端管理</span>
+      </div>
+      <div id="account" class="actions" hidden>
+        <button id="change-password" class="quiet">修改密码</button>
+        <button id="logout" class="quiet"><svg class="icon" aria-hidden="true"><use href="#logout-icon"/></svg>退出登录</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>请启用 JavaScript 后重新打开管理面板。</noscript>
+    <div id="loading" role="status">正在读取云端状态…</div>
+    <div id="message" role="status" hidden></div>
+
+    <section id="login" class="panel" hidden aria-labelledby="login-title">
+      <div class="intro">
+        <div class="kicker">YouTube · 云端监控</div>
+        <h1>会员视频与评论提醒</h1>
+        <p>开启监控后，电脑关机也能通过微信和邮件接收更新。</p>
+        <svg class="illustration" aria-hidden="true" viewBox="0 0 420 170" fill="none" stroke="currentColor" stroke-width="1.5">
+          <g opacity=".35">
+            <circle cx="210" cy="100" r="140"/><circle cx="210" cy="100" r="106"/>
+            <circle cx="210" cy="100" r="72"/>
+            <path d="M0 100h420M210 0v170M50 0l272 170M370 0 98 170" stroke-dasharray="3 5"/>
+          </g>
+          <path d="M35 100h44l11-22 12 45 10-23h40m116 0h43l10-21 13 48 10-27h42" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+          <g fill="currentColor">
+            <circle cx="35" cy="100" r="3"/><circle cx="386" cy="100" r="3"/>
+            <circle cx="300" cy="44" r="4"/><circle cx="149" cy="62" r="4"/>
+          </g>
+          <rect x="158" y="65" width="104" height="70" rx="20" fill="#10473f" stroke-width="2.5"/>
+          <path d="m200 84 27 16-27 16Z" stroke-linejoin="round" stroke-width="4" fill="currentColor"/>
+        </svg>
+      </div>
+      <form id="login-form" method="post">
+        <h2 id="login-title">登录管理面板</h2>
+        <p>首次登录用部署时的原始口令。修改密码后，原始口令仅用于重置密码。可用浏览器保存管理密码。</p>
+        <input type="text" name="username" autocomplete="username" value="admin" hidden>
+        <div class="heading">
+          <label for="password">管理密码</label>
+          <button id="forgot-password" class="quiet" type="button">忘记密码？</button>
+        </div>
+        <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="输入管理密码">
+        <button class="primary" type="submit">登录<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button>
+        <small>请勿输入 Google 或 Cloudflare 账号密码。</small>
+        <small>登录即同意<a href="/privacy.html">隐私说明</a>和 <a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube 服务条款</a>。</small>
+      </form>
+    </section>
+
+    <div id="dashboard" hidden>
+      <section class="panel overview">
+        <div>
+          <div class="heading"><h1>云端监控</h1><span id="health" class="badge" role="status"></span></div>
+          <p id="schedule"></p>
+          <small id="last-check"></small>
+        </div>
+        <div class="actions">
+          <button id="frequency"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg><span></span></button>
+          <button id="check" class="primary"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg>立即检查</button>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="panel tasks">
+          <div class="heading"><h2>监控任务</h2><small id="total"></small></div>
+          <div id="task-list"></div>
+          <small>停用任务或手动更换目标会清除基准。重新启用时只记录当前内容。</small>
+        </section>
+        <aside>
+          <section class="panel">
+            <div class="heading"><h2>Google 接入</h2><button id="open-google" class="quiet">配置<svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></button></div>
+            <div class="access"><span>API 密钥</span><span id="key-status" class="badge"></span></div>
+            <div class="access"><span>会员账号授权</span><span id="oauth-status" class="badge"></span></div>
+          </section>
+          <section class="panel">
+            <h2>推送渠道</h2>
+            <div id="channels"></div>
+            <small>云端提醒仅发往已启用的主微信和主邮箱。停用或更换密钥会取消该渠道待发送的提醒。</small>
+            <small id="alert-policy" hidden>Google 授权失效立即提醒，单项连续失败 <span id="alert-threshold"></span> 次时提醒。同一故障只提醒一次，恢复后重新计数。</small>
+          </section>
+        </aside>
+      </div>
+
+      <section class="panel history">
+        <div class="heading">
+          <h2>最近提醒</h2>
+          <small>已受理仅表示推送服务接收了请求</small>
+        </div>
+        <div id="events"></div>
+        <div id="empty">
+          <svg class="icon" aria-hidden="true"><use href="#mail"/></svg>
+          <p>暂无提醒，发现变化后可在这里查看详情和推送状态。</p>
+        </div>
+      </section>
+      <footer>
+        <small>北京时间 · Cloudflare Workers · <a href="/privacy.html">隐私说明</a></small>
+        <div class="actions">
+          <label for="poll">面板刷新</label>
+          <select id="poll">
+            <option value="0">手动</option>
+            <option value="30">30 秒</option>
+            <option value="60" selected>1 分钟</option>
+            <option value="120">2 分钟</option>
+            <option value="300">5 分钟</option>
+          </select>
+          <button id="reload" class="quiet">刷新</button>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <template id="task">
+    <article>
+      <div class="heading">
+        <div class="row"><svg class="icon tile" aria-hidden="true"><use/></svg><h3></h3></div>
+        <input type="checkbox" role="switch">
+      </div>
+      <div class="row target">
+        <a target="_blank" rel="noreferrer"><span></span><svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
+        <small class="author-count" hidden></small>
+        <button class="quiet"><svg class="icon" aria-hidden="true"><use href="#edit"/></svg>设置目标</button>
+      </div>
+      <div class="row diagnosis"><span class="badge"></span><small></small></div>
+      <p></p>
+      <small class="tip" hidden></small>
+    </article>
+  </template>
+  <template id="channel">
+    <div class="row channel">
+      <svg class="icon tile" aria-hidden="true"><use/></svg>
+      <div><h3></h3><small></small></div>
+      <button class="quiet">配置</button>
+      <button class="quiet test-channel" type="button" aria-haspopup="dialog" hidden>测试</button>
+      <input type="checkbox" role="switch">
+      <small class="wechat-sync" hidden></small>
+    </div>
+  </template>
+  <template id="event">
+    <details>
+      <summary>
+        <time></time>
+        <strong></strong>
+        <div class="delivery"><span></span><span></span></div>
+        <svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>
+      </summary>
+      <div class="detail">
+        <p></p><a target="_blank" rel="noreferrer">在 YouTube 中查看<svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
+      </div>
+    </details>
+  </template>
+
+  <dialog aria-labelledby="dialog-title">
+    <form id="editor">
+      <div class="heading">
+        <h2 id="dialog-title"></h2>
+        <button id="close-dialog" class="quiet" type="button" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+      </div>
+      <fieldset id="timing" hidden>
+        <p>两项任务共用此检查间隔。关闭网页不会停止云端定时检查。</p>
+        <div id="presets" class="actions">
+          <button type="button" value="1">1 分钟</button>
+          <button type="button" value="3">3 分钟</button>
+          <button type="button" value="5">5 分钟</button>
+          <button type="button" value="15">15 分钟</button>
+        </div>
+        <label for="interval">自定义间隔（1 至 60 分钟）</label>
+        <input id="interval" type="number" inputmode="numeric" min="1" max="60" required>
+      </fieldset>
+      <fieldset id="target" hidden>
+        <div id="comment-mode" role="radiogroup" aria-label="评论监控方式" hidden>
+          <label class="row"><input type="radio" name="mode" value="latest" id="latest">跟随最新会员视频</label>
+          <label class="row"><input type="radio" name="mode" value="fixed" id="fixed">指定评论链接</label>
+        </div>
+        <div id="latest-info" hidden>
+          <p>自动跟随会员专享列表的第一个视频。只提醒博主新增或修改的一级评论，忽略观众评论和所有回复。</p>
+          <p>即使关闭会员新视频提醒，也会继续跟随。切到新视频时，首批博主评论也会提醒。</p>
+          <small id="latest-setup" class="notice" hidden></small>
+        </div>
+        <div id="link-settings">
+          <label for="link"></label>
+          <input id="link" autocomplete="off" spellcheck="false">
+          <p id="example"></p>
+        </div>
+        <label class="row"><input id="enabled" type="checkbox">启用这项监控</label>
+        <small id="baseline-note"></small>
+      </fieldset>
+      <fieldset id="push" hidden>
+        <p id="provider"></p>
+        <div id="push-key"></div>
+        <label class="row"><input id="sending" type="checkbox">启用推送</label>
+        <small>只填本人主账号的密钥。推送服务会收到变化类型和链接，不包含评论正文。</small>
+        <small id="sync-note" hidden>Google 外部监控只同步新保存的主微信 Token，主邮箱独立设置。在面板停用推送或清除密钥不会停止外部告警。</small>
+      </fieldset>
+      <fieldset id="google" hidden>
+        <p>在 <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer">Google Cloud</a> 启用 YouTube Data API v3，在同一项目下创建<a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">凭据</a>。</p>
+        <h3>1　会员视频列表</h3>
+        <p>填入限制为 YouTube Data API v3 的 API 密钥，或直接使用下方会员授权。</p>
+        <div id="api-key"></div>
+        <h3>2　会员评论</h3>
+        <p>创建 Web 应用类型的 OAuth 客户端，将下方地址添加到已获授权的重定向 URI。</p>
+        <div class="row copy"><input id="redirect" aria-label="重定向 URI" readonly><button id="copy" type="button">复制</button></div>
+        <div id="credentials"></div>
+        <small>请先保存配置，再使用已开通频道会员的账号授权。更换客户端前需断开原授权，这会清空监控基准和提醒记录。</small>
+        <p class="notice">Google 的 youtube.force-ssl 权限包含编辑和永久删除。助手只读取视频列表和评论。个人模式仅限创建者授权，不受外部测试应用 7 天期限限制。</p>
+        <div class="actions">
+          <button type="button" id="connect">授权会员账号</button>
+          <button type="button" id="disconnect" class="danger">断开授权</button>
+        </div>
+      </fieldset>
+      <div id="error" role="alert" hidden></div>
+      <div class="actions controls">
+        <button type="button" id="cancel">取消</button>
+        <button type="submit" class="primary">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="password-dialog" aria-labelledby="password-title">
+    <form id="password-form" method="post">
+      <div class="heading">
+        <h2 id="password-title"></h2>
+        <button id="password-close" class="quiet" type="button" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+      </div>
+      <input type="text" name="username" autocomplete="username" value="admin" hidden>
+      <fieldset id="current-fields">
+        <label for="current-password">当前密码</label>
+        <input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required>
+        <small>首次修改时，请输入部署时使用的原始管理口令。</small>
+      </fieldset>
+      <fieldset id="recovery-fields" hidden disabled>
+        <p>在部署电脑上运行「查看管理口令.cmd」，将原始管理口令粘贴到下方。请勿填写 DATA_KEY。</p>
+        <label for="recovery-key">原始管理口令</label>
+        <input id="recovery-key" name="recoveryKey" type="password" autocomplete="off" required>
+      </fieldset>
+      <label for="new-password">新密码</label>
+      <input id="new-password" name="newPassword" type="password" autocomplete="new-password" required aria-describedby="password-rules">
+      <small id="password-rules" aria-live="polite"></small>
+      <label for="confirm-password">确认新密码</label>
+      <input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required>
+      <p id="password-effect"></p>
+      <div id="password-error" role="alert" hidden></div>
+      <div class="actions controls">
+        <button type="button" id="password-cancel">取消</button>
+        <button type="submit" id="password-submit" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="push-test" aria-labelledby="test-title" aria-describedby="test-description">
+    <form method="dialog">
+      <div class="heading"><h2 id="test-title"></h2></div>
+      <p id="test-description"></p>
+      <div id="test-result" role="status" aria-live="polite" hidden></div>
+      <a id="test-tracking" target="_blank" rel="noreferrer noopener" hidden>查询微信投递结果<svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
+      <div class="actions controls">
+        <button id="test-cancel" type="submit" autofocus>取消</button>
+        <button id="test-confirm" type="button" class="primary">确认发送</button>
+      </div>
+    </form>
+  </dialog>
+  <template id="secret">
+    <div>
+      <label></label>
+      <input type="password" autocomplete="new-password" spellcheck="false">
+      <label class="row clear"><input type="checkbox">清除已保存的值</label>
+    </div>
+  </template>
+</body>
+</html>
