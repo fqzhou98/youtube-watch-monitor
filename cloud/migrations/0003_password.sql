@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS admin_login (
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  revision INTEGER NOT NULL DEFAULT 0,
+  salt TEXT NOT NULL DEFAULT '',
+  verifier TEXT NOT NULL DEFAULT ''
+);
+INSERT OR IGNORE INTO admin_login (id) VALUES (1);
