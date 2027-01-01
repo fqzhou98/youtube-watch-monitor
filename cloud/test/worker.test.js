@@ -282,9 +282,10 @@ function simulate(env) {
     if (url.includes('/playlistItems?')) {
       state.lists++
       return Response.json({items:state.ids.map((videoId,position) => ({
-        contentDetails:{videoId},snippet:{title:'示例'+videoId,position,videoOwnerChannelId:owner}
+        contentDetails:{videoId},snippet:{title:state.titles?.[videoId] ?? '示例'+videoId,position,videoOwnerChannelId:owner}
       }))})
     }
+    if (url.includes('/videos?')) return Response.json({items:[]})
     if (url.includes('/commentThreads?')) {
       if (state.threadsFailed) return new Response('',{status:503})
       const videoId = new URL(url).searchParams.get('videoId')
@@ -303,13 +304,16 @@ function simulate(env) {
       return Response.json({items:state.text ? [{id:'UgExampleComment.123',snippet:{textDisplay:state.text}}] : []})
     }
     state.requests ??= []
-    state.requests.push(decodeURIComponent(options.body))
     if (url.startsWith('https://wx.xtuis.cn/')) {
+      const form = new URLSearchParams(options.body)
+      state.requests.push({channel:'wechat',title:form.get('text'),body:form.get('desp')})
       state.wechat++
       if (state.wechat === 1) return new Response('',{status:503})
       return new Response('success')
     }
     if (url.startsWith('https://api.xtuis.com/')) {
+      const {subject,body} = JSON.parse(options.body)
+      state.requests.push({channel:'email',title:subject,body})
       state.email++
       return Response.json({success:true})
     }
@@ -320,7 +324,7 @@ function simulate(env) {
 
 const latest = {comment:{mode:'latest',enabled:true}}
 
-test('自动模式按定时器从空基准开始，列表失败不读旧视频，会员令牌过期续期后双通道只收到链接', async t => {
+test('自动模式按定时器从空基准开始，列表失败不读旧视频，会员令牌续期后双通道收到博主新增评论正文', async t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-01-01T00:00:00Z')})
   const {req,env,login} = fixture()
   const state = simulate(env)
@@ -343,7 +347,7 @@ test('自动模式按定时器从空基准开始，列表失败不读旧视频�
     if (url.includes('/commentThreads?') && ++reads === 1) return new Response('',{status:401})
     return normal(url,options)
   }
-  state.posts = {UgOwner00008:'仅供管理页的文本'}
+  state.posts = {UgOwner00008:'今晚八点开始直播'}
   const failed = await scheduled()
   assert.ok(failed.comment.error)
   assert.equal(reads,0)
@@ -357,9 +361,33 @@ test('自动模式按定时器从空基准开始，列表失败不读旧视频�
   assert.equal(recovered.events[0].email,'已受理')
   await scheduled()
   assert.equal(state.requests.length,2)
-  for (const payload of state.requests) {
-    assert.match(payload,/lc=UgOwner00008/)
-    assert.doesNotMatch(payload,/仅供管理页|观众|楼中楼/)
+  assert.match(recovered.events[0].url,/lc=UgOwner00008/)
+  for (const {title,body} of state.requests) {
+    assert.equal(title,'【博主新增评论】今晚八点开始直播')
+    assert.equal(body,'【博主新增评论】\n今晚八点开始直播')
+    assert.doesNotMatch(title,/youtube\.com|观众|楼中楼|置顶/)
+  }
+  state.posts.UgOwner00008 = '改到明早九点，进度 50% + 答疑 & 复盘'
+  await scheduled()
+  assert.equal(state.requests.length,4)
+  for (const {title,body} of state.requests.slice(2)) {
+    assert.match(title,/^【博主修改评论】改到明早九点/)
+    assert.equal(body,'【博主修改评论】\n修改前\n今晚八点开始直播\n\n修改后\n改到明早九点，进度 50% + 答疑 & 复盘')
+  }
+  state.posts = {}
+  await scheduled()
+  state.threadsFailed = true
+  await scheduled()
+  state.threadsFailed = false
+  await scheduled()
+  assert.equal(state.requests.length,4)
+  await scheduled()
+  await scheduled()
+  assert.equal(state.requests.length,6)
+  for (const {title,body} of state.requests.slice(4)) {
+    assert.match(title,/^【评论不可见】改到明早九点/)
+    assert.match(body,/^【评论不可见】\n.*\n\n上次正文\n改到明早九点/)
+    assert.doesNotMatch(body,/youtube\.com|取消置顶/)
   }
 })
 test('自动跟随切换失败保留指定评论，成功静默建基准，切回后继续监控原链接', async () => {
@@ -468,7 +496,7 @@ test('自动跟随共用本轮列表，只报博主全部一级评论新增和�
   assert.equal(disconnected.comment.ready,false)
 })
 
-test('定时建立基准，401 刷新一次，编辑和上新各一条，不泄露正文到推送，部分失败独立重试',async t => {
+test('定时建立基准，401 刷新一次，双通道收到修改对比和会员视频标题，部分失败独立重试',async t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-01-01T00:00:00Z')})
   const {req,env,login} = fixture()
   const state = simulate(env)
@@ -483,6 +511,8 @@ test('定时建立基准，401 刷新一次，编辑和上新各一条，不泄�
   assert.equal(s.events.length,0)
   assert.ok(s.members.baseline && s.comment.baseline)
   state.text = '会员新正文'
+  const videoTitle = '会员直播回放 🎬 | 年终总结 & 新年计划，附加长版问答、下期预告和完整学习资料清单'
+  state.titles = {example0002:videoTitle}
   state.ids.unshift('example0002')
   await tick()
   assert.equal(state.lists,1)
@@ -495,11 +525,21 @@ test('定时建立基准，401 刷新一次，编辑和上新各一条，不泄�
   assert.ok(s.events.every(e => e.email === '已受理'))
   assert.ok(s.events.some(e => e.wechat === '待重试'))
   assert.ok(s.events.find(e => e.kind === 'comment').body.includes(state.text))
-  assert.ok(state.requests.every(text => !text.includes(state.text) && !text.includes('原文内容')))
+  for (const channel of ['wechat','email']) {
+    const messages = state.requests.filter(r => r.channel === channel)
+    const video = messages.find(r => r.body === '【会员新视频】\n'+videoTitle)
+    const edit = messages.find(r => r.body === '【指定评论修改】\n修改前\n原文内容\n\n修改后\n会员新正文')
+    assert.ok(video,'应收到完整的会员视频标题')
+    assert.ok(edit,'应收到指定评论修改前后的正文')
+    assert.match(video.title, /^【会员新视频】会员直播回放 🎬.*…$/)
+    assert.equal(edit.title, '【指定评论修改】会员新正文')
+    assert.doesNotMatch(JSON.stringify(messages),/youtube\.com/)
+  }
   t.mock.timers.tick(60000)
   s = await tick()
   assert.equal(state.wechat,3)
   assert.equal(state.email,2)
+  assert.deepEqual(state.requests.at(-1),state.requests.find(r => r.channel === 'wechat'))
   assert.ok(s.events.every(e => e.wechat === '已受理'))
   assert.equal(state.lists,2)
   t.mock.timers.tick(180000)
@@ -515,7 +555,10 @@ test('立即检查、并发互斥、空响应不丢失基准、暂停任务清�
   assert.ok((await check()).comment.baseline)
   state.text = ''
   state.comments++
-  assert.ok((await check()).comment.error)
+  const pending = await check()
+  assert.match(pending.comment.summary,/下次检查将再次确认/)
+  assert.equal(pending.comment.baseline,true)
+  assert.equal(pending.events.length,0)
   state.text = '修改'
   const results = await Promise.all([check(),check()])
   assert.ok(results.some(s => s.error || s.events.length === 1))
@@ -525,6 +568,90 @@ test('立即检查、并发互斥、空响应不丢失基准、暂停任务清�
   assert.equal(s.events[0].email,'未开启')
   assert.equal((await (await req('/api/config',{comment:{enabled:false}})).json()).comment.baseline,false)
   assert.equal((await (await req('/api/disconnect',{})).json()).events.length,0)
+})
+
+test('超过 20 条博主评论同时消失时保留基准并持续累计异常',async () => {
+  const {req,env,login} = fixture()
+  const state = simulate(env)
+  state.posts = Object.fromEntries(Array.from({length:21},(_,i) => ['UgOwner0000'+i,'公告']))
+  await login()
+  await req('/api/config',{members:targets.members,secrets:keys})
+  await connect(req)
+  await req('/api/config',latest)
+  state.posts = {}
+  const check = async () => (await req('/api/check',{})).json()
+  for (let i=0;i<4;i++) await check()
+  const result = await check()
+  assert.equal(result.events.length,1)
+  assert.equal(result.events[0].kind,'alert')
+  assert.match(result.comment.error,/超过 20 条/)
+})
+
+test('两种评论模式的不可见确认都需要在共用授权恢复后重新计数',async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-01-01T00:00:00Z')})
+  for (const mode of ['latest','fixed']) {
+    const {req,env,login} = fixture()
+    const state = simulate(env)
+    state.posts = {UgOwner00001:'公告'}
+    await login()
+    await req('/api/config',{...targets,secrets:{...keys,apiKey:''}})
+    await connect(req)
+    const check = async () => (await req('/api/check',{})).json()
+    if (mode === 'latest') await req('/api/config',latest)
+    else await check()
+    state.posts = {}
+    state.text = ''
+    await check()
+    t.mock.timers.tick(3600000)
+    const normal = env.fetcher
+    env.fetcher = (url,opts) => url.endsWith('/token')
+      ? Response.json({error:'invalid_grant'},{status:400}) : normal(url,opts)
+    assert.ok((await check()).google.expired)
+    env.fetcher = normal
+    await connect(req)
+    const invisible = async () => (await check()).events.filter(e => e.title === '评论不可见')
+    assert.equal((await invisible()).length,0,mode)
+    assert.equal((await invisible()).length,1,mode)
+  }
+})
+
+test('指定评论连续两次不可见只提醒一次，失败中断确认，恢复后仍用上次正文比对', async () => {
+  const {req,env,login} = fixture()
+  const state = simulate(env)
+  state.wechat = 1
+  await login()
+  await req('/api/config',{...targets,secrets:keys,...channels})
+  await connect(req)
+  const check = async () => (await req('/api/check',{})).json()
+  const original = await check()
+  const normal = env.fetcher
+  let reason = 'videoNotFound'
+  env.fetcher = (url,options) => url.includes('/comments?')
+    ? Response.json({error:{errors:[{reason}]}},{status:404}) : normal(url,options)
+  assert.equal((await check()).comment.failures,1)
+  reason = 'commentNotFound'
+  assert.deepEqual((await check()).events,[])
+  reason = 'videoNotFound'
+  assert.deepEqual((await check()).events,[])
+  reason = 'commentNotFound'
+  assert.deepEqual((await check()).events,[])
+  env.fetcher = normal
+  state.text = ''
+  const unavailable = await check()
+  assert.equal(unavailable.comment.successAt,original.comment.successAt)
+  assert.equal(unavailable.events.length,1)
+  assert.equal(unavailable.events[0].title,'评论不可见')
+  for (let i=0;i<3;i++) assert.equal((await check()).events.length,1)
+  assert.equal(state.requests.length,2)
+  for (const {title,body} of state.requests) {
+    assert.equal(title,'【评论不可见】原文内容')
+    assert.match(body,/上次正文\n原文内容$/)
+  }
+  state.text = '重新可见后修改'
+  const restored = await check()
+  assert.equal(restored.events.length,2)
+  assert.match(restored.events[0].body,/修改前\n原文内容\n\n修改后\n重新可见后修改/)
+  assert.equal(restored.comment.error,'')
 })
 
 test('会员刷新失效不影响独立密钥的上新和待投递事件，同一客户端重连不漏报',async t => {

@@ -8,7 +8,7 @@
   <title>YouTube 监控助手 · 云端管理</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css?v=8">
-  <script type="module" src="/app.js?v=8"></script>
+  <script type="module" src="/app.js?v=9"></script>
 </head>
 <body>
   <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -227,7 +227,7 @@
           <label class="row"><input type="radio" name="mode" value="fixed" id="fixed">指定评论链接</label>
         </div>
         <div id="latest-info" hidden>
-          <p>自动跟随会员专享列表的第一个视频。只提醒博主新增或修改的一级评论，忽略观众评论和所有回复。</p>
+          <p>跟随会员专享列表的第一个视频，提醒博主一级评论的新增、修改和持续不可见。无法判断置顶或取消置顶。</p>
           <p>即使关闭会员新视频提醒，也会继续跟随。切到新视频时，首批博主评论也会提醒。</p>
           <small id="latest-setup" class="notice" hidden></small>
         </div>
@@ -243,7 +243,7 @@
         <p id="provider"></p>
         <div id="push-key"></div>
         <label class="row"><input id="sending" type="checkbox">启用推送</label>
-        <small>只填本人主账号的密钥。推送服务会收到变化类型和链接，不包含评论正文。</small>
+        <small>只填本人主账号的密钥。推送服务会收到视频标题、评论正文、修改前后对比或不可见评论的上次正文。通知预览可能只显示部分内容。</small>
         <small id="sync-note" hidden>Google 外部监控只同步新保存的主微信 Token，主邮箱独立设置。在面板停用推送或清除密钥不会停止外部告警。</small>
       </fieldset>
       <fieldset id="google" hidden>

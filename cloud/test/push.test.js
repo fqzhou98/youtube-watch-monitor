@@ -4,7 +4,7 @@ import { send, sendTest, validatePush } from '../src/push.js';
 
 const config = { wechatKey: 'demo_WX-123', emailKey: 'demo-key=email' };
 const message = { title: ' 评论\r\n更新 ', body: '正文 + & ?', url: 'https://www.youtube.com/watch?v=abcdefghijk&lc=demo' };
-const content = '正文 + & ?\n\nhttps://www.youtube.com/watch?v=abcdefghijk&lc=demo';
+const content = '正文 + & ?';
 const msgId = 'wx_20260102101010_0123456789abcdef';
 
 test('主微信受理后另查一次投递结果，能辨认无效 Token，不泄漏服务商返回的详情', async () => {

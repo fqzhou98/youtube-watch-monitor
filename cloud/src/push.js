@@ -60,14 +60,13 @@ function receipt(raw, wechat, track) {
 
 // https://xtuis.cn/#instruction 和 https://xtuis.com/en/docs
 // 仅确认服务已受理，手机或收件箱是否收到需另行核对。
-async function submit(channel, config, { title, body, url }, fetcher = fetch, track = false) {
+async function submit(channel, config, { title, body = '' }, fetcher = fetch, track = false) {
   const wechat = channel === 'wechat';
   if (!wechat && channel !== 'email') return failure('未知推送渠道。');
   const key = wechat ? config?.wechatKey : config?.emailKey;
   if (!validKey(wechat, key)) return failure(wechat ? wechatHint : emailHint);
   if (typeof title !== 'string' || !title.trim()) return failure('推送标题不能为空。');
   const subject = title.replace(/[\r\n]+/g, ' ').trim();
-  const content = [body, url].filter(Boolean).join('\n\n');
   const endpoint = wechat ? 'https://wx.xtuis.cn/' + key + '.send' : 'https://api.xtuis.com/v1/message';
   try {
     const response = await fetcher(endpoint, {
@@ -79,8 +78,8 @@ async function submit(channel, config, { title, body, url }, fetcher = fetch, tr
         Accept: 'application/json',
         'User-Agent': 'YouTubeWatchMonitor/1.0 (personal alerts; Cloudflare Workers)'
       },
-      body: wechat ? new URLSearchParams({ text: subject, desp: content }).toString()
-        : JSON.stringify({ key, subject, body: content })
+      body: wechat ? new URLSearchParams({ text: subject, desp: body }).toString()
+        : JSON.stringify({ key, subject, body })
     });
     if (!response.ok) return await httpFailure(response);
     return receipt(await response.text(), wechat, track);

@@ -22,19 +22,28 @@ function receipt(result, attempts, now) {
   return ['失败 · ' + result.error,0]
 }
 
-async function deliverChannel(env, tx, row, channel, message) {
+function notification({kind,title,body,preview = ''}) {
+  const label = '【' + title + '】'
+  // v4.0 的内容事件没有预览，重试时沿用当时的正文隐私约定。
+  if (!preview && (kind === 'comment' || kind === 'members')) {
+    return {title:label,body:label + '\n请在管理页的「最近提醒」查看详情。'}
+  }
+  return {title:label + preview,body:body ? label + '\n' + body : label}
+}
+
+async function deliverChannel(env, tx, row, channel, content) {
   const due = row[channel + '_next']
   if (!due || due > tx.now || !['待发送','待重试'].includes(row[channel])) return
   const other = channel === 'wechat' ? 'email_next' : 'wechat_next'
   const attempts = row[channel + '_attempts']
-  const enabled = tx.c[channel] && message !== null
+  const enabled = tx.c[channel] && content !== null
   // 请求可能已被推送服务受理。先移出待发队列，回执丢失时留给用户核对。
   const claimed = await env.DB.prepare(`UPDATE events SET ${channel}=?,${channel}_next=0,
     ${channel}_attempts=${channel}_attempts+?,next_ms=${other}
     WHERE id=? AND ${channel} IN ('待发送','待重试') AND ${channel}_next=? AND ${channel}_attempts=?` + guard)
     .bind(enabled ? unknown : '已取消',Number(enabled),row.id,due,attempts,tx.lease,Date.now()).run()
   if (!enabled || !claimed.meta.changes) return
-  const result = await send(channel,tx.c.secrets,message,env.fetcher)
+  const result = await send(channel,tx.c.secrets,notification(content),env.fetcher)
   const [status,next] = receipt(result,attempts,Date.now())
   if (status === unknown) return
   await env.DB.prepare(`UPDATE events SET ${channel}=?,${channel}_next=?,next_ms=${nextDue('?',other)}
@@ -50,10 +59,9 @@ export async function deliver(env, box, tx) {
     .bind(tx.now,tx.now-lifetime,...priority.map(id => id || '')).all()
   for (const row of rows.results) {
     const event = await box.open(row.id,row.payload)
-    const content = event.kind === 'alert' ? activeAlert(tx.c,event.incident) : {title:event.title,url:event.url}
-    const message = content && {...content,title:'[YouTube 监控] '+content.title}
+    const content = event.kind === 'alert' ? activeAlert(tx.c,event.incident) : event
     // 任一回执写入失败时，等另一渠道完成再释放锁。
-    const done = await Promise.allSettled(channels.map(channel => deliverChannel(env,tx,row,channel,message)))
+    const done = await Promise.allSettled(channels.map(channel => deliverChannel(env,tx,row,channel,content)))
     const failed = done.find(item => item.status === 'rejected')
     if (failed) throw failed.reason
   }

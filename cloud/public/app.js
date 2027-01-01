@@ -231,8 +231,8 @@ function taskRow(kind) {
   $('p', node).classList.toggle('problem', !!task.error);
   $('.tip', node).hidden = members;
   if (!members) text('.tip', latest
-    ? '自动跟随最新视频，仅提醒博主一级评论的新增和修改。'
-    : '仅跟踪这条评论的正文。要关注另一条评论，请更新链接。', node);
+    ? '跟随最新视频，提醒博主一级评论的新增、修改和持续不可见。'
+    : '跟踪这条评论的修改和持续不可见。要关注另一条评论，请更新链接。', node);
   return node;
 }
 
@@ -449,7 +449,7 @@ function openEditor(kind, enable = false) {
     $('#link').value = current.target || '';
     $('#link').placeholder = members ? 'https://www.youtube.com/playlist?list=UUMO…' : 'https://www.youtube.com/watch?v=…&lc=…';
     text('#example', members ? '请使用含 UUMO 开头列表编号的链接，普通频道页无法用于这项监控。'
-      : '在 YouTube 点击评论旁的发布时间，复制含 v 和 lc 参数的地址。只跟踪这条评论的正文修改。');
+      : '在 YouTube 点击评论旁的发布时间，复制含 v 和 lc 参数的地址。连续两次确认不可见时提醒一次。');
     $('#enabled').checked = enable || current.enabled;
   } else if (section === 'push') {
     const wechat = kind === 'wechat';
