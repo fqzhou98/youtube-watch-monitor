@@ -2,7 +2,7 @@
 
 ## 首次部署
 
-v4.1.0 提供自部署源码。每个实例由使用者自己管理，需要 Cloudflare 账号、Node.js 24 和可访问监控目标的 Google 账号。已有实例请直接看[日常使用](#日常使用)或[换电脑](#换电脑)，沿用原来的数据库和密钥。
+v4.1.1 提供自部署源码。每个实例由使用者自己管理，需要 Cloudflare 账号、Node.js 24 和可访问监控目标的 Google 账号。已有实例请直接看[日常使用](#日常使用)或[换电脑](#换电脑)，沿用原来的数据库和密钥。
 
 1. 解压 ZIP，进入项目中的 `cloud` 目录。在终端运行 `npm ci`、`npm test` 和 `npm run preview`。预演只在本机构建，不创建云端资源。
 2. 在 [Cloudflare 控制台](https://dash.cloudflare.com/) 为自己创建一个空白 Worker，启用其 `workers.dev` 地址。名称格式是 `youtube-watch-` 后接 10 位小写十六进制字符。在同一账号创建一个**同名**的 D1 数据库，记下它的 UUID 和 Worker 的 HTTPS 首页地址。
