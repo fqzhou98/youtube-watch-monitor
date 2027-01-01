@@ -65,6 +65,28 @@ test('自动跟随遇到错误视频、跨频道或截断页保留原记录，�
   assert.deepEqual((await auto(first.state,() => Response.json({items:[item]}))).events,[]);
 });
 
+test('同视频连续两次完整扫描才报一次不可见，保留原文，旧缺失记录和切换视频不补报', async () => {
+  const item = top('author00001','上次公告');
+  const empty = () => Response.json({items:[]});
+  const first = await auto(null, () => Response.json({items:[item]}));
+  const once = await auto(first.state, empty);
+  assert.deepEqual(once.events, []);
+  const absent = await auto(once.state, empty);
+  assert.equal(absent.events.length, 1);
+  assert.equal(absent.events[0].title, '评论不可见');
+  assert.match(absent.events[0].body, /上次公告/);
+  assert.match(absent.summary, /不可见 1 条/);
+  assert.deepEqual((await auto(absent.state, empty)).events, []);
+  const restored = await auto(absent.state, () => Response.json({items:[item]}));
+  assert.deepEqual(restored.events, []);
+  assert.deepEqual((await auto(once.state, empty, {videoId:b,ownerId:owner})).events, []);
+  const legacy = {...first.state,comments:[],missing:first.state.comments};
+  assert.deepEqual((await auto(legacy, empty)).events, []);
+  const unidentified = top('author00001','上次公告');
+  delete unidentified.snippet.topLevelComment.snippet.authorChannelId;
+  await assert.rejects(auto(once.state, () => Response.json({items:[unidentified,top('author00002','公告')]})), /作者/);
+});
+
 test('按会员列表第一项找博主，翻页只收本人一级评论，忽略同名观众和回复', async () => {
   const listRead = await observe(members,null,{accessToken:'member-token',fetcher:() => Response.json({
     items:[{snippet:{position:0,title:'首项',videoOwnerChannelId:owner},contentDetails:{videoId:a}}]
@@ -137,7 +159,8 @@ test('只提醒首个已知视频之前的新编号，静默收录历史补录�
   const first = await scan([b, a]);
   const changed = await scan([d, d, b, c, a], first.state);
   assert.deepEqual(changed.events, [{
-    title: '发现新的会员专属视频', body: '会员视频 example0004', url: 'https://www.youtube.com/watch?v=example0004'
+    title: '会员新视频', body: '会员视频 example0004', preview: '会员视频 example0004',
+    url: 'https://www.youtube.com/watch?v=example0004'
   }]);
   assert.deepEqual((await scan([c, d, b, a], changed.state)).events, []);
   const switched = await scan([d, b], first.state, { kind: 'members', target: list + 'A' });
@@ -145,11 +168,40 @@ test('只提醒首个已知视频之前的新编号，静默收录历史补录�
   assert.match(switched.summary, /基准/);
 });
 
+test('只为上新视频批量查询中文标题，按编号匹配，未提供或查询失败时用原题', async () => {
+  const calls = [];
+  const scan = (previous, ids, fail = false) => observe(members,previous,{
+    accessToken:'member-token',
+    fetcher: url => {
+      const request = new URL(url);
+      if (request.pathname.endsWith('/playlistItems')) return Response.json({
+        items:ids.map((videoId,position) => ({contentDetails:{videoId},snippet:{position,title:'Original '+position}}))
+      });
+      calls.push([request.pathname,request.searchParams.get('part'),request.searchParams.get('id')]);
+      if (fail) return new Response('',{status:503});
+      return Response.json({items:[
+        {id:c,localizations:{'zh-Hant':{title:'繁體片名'},'zh-Hans':{title:'中文片名'}}},
+        {id:b,localizations:{ja:{title:'日本語タイトル'}}},
+        {id:d,localizations:{'zh-TW':{title:'繁體標題'}}}
+      ]});
+    }
+  });
+  const first = await scan(null,[a]);
+  assert.deepEqual(calls,[]);
+  const next = await scan(first.state,[b,c,a]);
+  assert.deepEqual(calls,[['/youtube/v3/videos','localizations',b+','+c]]);
+  assert.deepEqual(next.events.map(event => event.body),['Original 0','中文片名']);
+  assert.equal(next.events[1].preview,'中文片名');
+  assert.equal((await scan(next.state,[d,b,c,a])).events[0].body,'繁體標題');
+  assert.equal((await scan(next.state,[d,b,c,a],true)).events[0].body,'Original 0');
+});
+
 test('找不到历史编号时翻页，最多三页。找不到交集时保留基准', async () => {
   const first = await observe(members, null, { accessToken: 'test-token', fetcher: () => page([a]) });
   const visited = [];
   const next = await observe(members, first.state, {
     accessToken: 'test-token', fetcher: (url, init) => {
+      if (new URL(url).pathname.endsWith('/videos')) return Response.json({items:[]});
       const token = new URL(url).searchParams.get('pageToken');
       visited.push([token, new Headers(init.headers).get('Authorization')]);
       return token ? page([b, a], 'more', 1) : page([c], 'next');
@@ -211,7 +263,7 @@ test('评论只用会员 Bearer 按编号读纯文本，初次静默，归一化
   assert.deepEqual(same.events, []);
   const edit = await scan('新内容', same.state);
   assert.deepEqual(edit.events, [{
-    title: '评论正文已修改', body: '变化前\n原来 内容\n\n变化后\n新内容', url: comment.target
+    title: '指定评论修改', body: '修改前\n原来  内容\n\n修改后\n新内容', preview: '新内容', url: comment.target
   }]);
   assert.deepEqual((await scan('新内容', edit.state)).events, []);
   assert.equal((await scan('原来 内容', edit.state)).events.length, 1);

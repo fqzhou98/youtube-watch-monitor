@@ -60,10 +60,12 @@ https://<你的助手域名>/api/oauth/callback
 
 启用任务，保存后点「立即检查」。初次读取只建基准。自动跟随在保存时会先读取数据，成功后请核对「当前视频」和「博主一级评论」条数。首次启用或更换列表时不会补发历史提醒。同一列表上新后，首个视频上的首批博主一级评论也会提醒。若只想核对读取效果，验证期间可先关闭推送渠道。
 
-[会员列表](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list)和[会员评论线程](https://developers.google.com/youtube/data/reference/rest/v3/commentThreads/list)能否读取取决于实际频道和账号。自动跟随只关注博主本人一级评论的新增和正文修改，忽略观众留言、所有回复和置顶状态。指定评论模式按原链接跟踪，想换另一条时再更新链接。读取失败时保留原基准，先检查会员资格、账号、链接和配额。
+[会员列表](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list)和[会员评论线程](https://developers.google.com/youtube/data/reference/rest/v3/commentThreads/list)能否读取取决于实际频道和账号。自动跟随只关注博主本人的一级评论。指定评论模式按原链接跟踪。已记录的评论连续两次确认不可见后会提醒一次，无法判断是否删除或取消置顶。读取失败时保留原基准，先检查会员资格、账号、链接和配额。
+
+发现会员视频上新时，额外使用一次 [videos.list](https://developers.google.com/youtube/data/reference/rest/v3/videos/list) 批量查询简体中文标题，未提供时使用原题。
 
 ## 配额、换电脑与停用
 
 - **配额**　每 3 分钟一轮，每轮读取 1 页列表和 1 至 5 页评论，每天约 960 至 2,880 单位。额外列表请求、重试和手动检查另计。[默认共享配额](https://developers.google.com/youtube/data/determine_quota_cost)为每天 10,000 单位，按太平洋时间午夜重置。在[配额控制台](https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas)查看实际用量。
-- **换电脑**　保留管理页地址、Google 项目名称和客户端名称。管理口令、密钥等单独放在密码管理器。沿用原 Worker 和数据库时，直接在新电脑登录管理页。推送服务可能接触提醒内容和链接，请仅启用本人控制的收件渠道。
+- **换电脑**　保留管理页地址、Google 项目名称和客户端名称。管理口令、密钥等单独放在密码管理器。沿用原 Worker 和数据库时，直接在新电脑登录管理页。推送服务会收到会员视频标题或评论正文，包括修改前后的内容。请仅启用本人控制的收件渠道。
 - **停用**　先关闭两个任务，点「Google 接入 → 配置 → 断开授权」，再到 [Google 账号的关联应用](https://myaccount.google.com/connections)检查并[移除该应用的访问权限](https://support.google.com/accounts/answer/13533235)。另配的 API 密钥独立生效，停用时还需清除管理页保存的密钥，并在 Google Cloud 中删除不再使用的专用密钥。撤权不会自动删除以前收到的消息。

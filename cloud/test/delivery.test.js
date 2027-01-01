@@ -24,7 +24,7 @@ test('从旧版本升级后，已受理的渠道不再发送，待重试渠道�
   ])
 })
 
-function fixture(t, fetcher) {
+function fixture(t, fetcher, event) {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-01-01T00:00:00Z')})
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
@@ -32,7 +32,7 @@ function fixture(t, fetcher) {
   migrate(db, '0002_delivery')
   const now = Date.now()
   const c = {wechat:true,email:true,secrets:{wechatKey:'example-wechat',emailKey:'example-email'}}
-  const box = {open: async () => ({title:'评论正文已修改',url:'https://www.youtube.com/watch?v=example0001'})}
+  const box = {open: async () => event ?? {title:'评论正文已修改',url:'https://www.youtube.com/watch?v=example0001'}}
   db.prepare(`INSERT INTO events (id,created,payload,wechat,email,next_ms,wechat_next,email_next)
     VALUES ('a',?,'encrypted','待发送','待发送',?,?,?)`).run(now,now,now,now)
   const DB = {
@@ -53,6 +53,34 @@ function fixture(t, fetcher) {
   }
   return {db,tick}
 }
+
+test('双通道投递新增评论正文，不附带管理页的跳转链接', async t => {
+  const event = {kind:'comment',title:'博主新增评论',preview:'今晚八点开始直播',body:'今晚八点开始直播',url:'https://www.youtube.com/watch?v=example0001&lc=UgOwner00008'}
+  const bodies = {}
+  const {tick} = fixture(t, async (url,init) => {
+    if (url.startsWith('https://wx.xtuis.cn/')) bodies.wechat = new URLSearchParams(init.body).get('desp')
+    else bodies.email = JSON.parse(init.body).body
+    return new Response('success')
+  },event)
+  await tick(0)
+  const expected = '【博主新增评论】\n今晚八点开始直播'
+  assert.deepEqual(bodies,{wechat:expected,email:expected})
+})
+
+test('升级后旧队列只提示变化类型，保留原有评论正文的可见范围', async t => {
+  const event = {kind:'comment',title:'评论正文已修改',body:'变化前\n旧内容\n\n变化后\n新内容',url:'https://www.youtube.com/watch?v=example0001'}
+  const sent = []
+  const {tick} = fixture(t,async (url,init) => {
+    sent.push(decodeURIComponent(init.body))
+    return new Response('success')
+  },event)
+  await tick(0)
+  assert.equal(sent.length,2)
+  for (const data of sent) {
+    assert.match(data,/【评论正文已修改】/)
+    assert.doesNotMatch(data,/旧内容|新内容|youtube\.com/)
+  }
+})
 
 test('微信限流两小时不推迟主邮箱重试，邮件受理后不会随微信重发', async t => {
   let wechat = 0, email = 0

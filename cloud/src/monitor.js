@@ -1,4 +1,4 @@
-import {observe} from './youtube.js'
+import {observe,unavailableComment} from './youtube.js'
 import {deliver} from './delivery.js'
 import {access} from './google.js'
 import {change, ready, kinds, lifetime} from './store.js'
@@ -23,11 +23,38 @@ async function read(env,tx,kind,latest,previous = tx.c[kind].previous) {
 
 function record(task,result,now,viaOAuth) {
   resetFailures(task)
+  delete task.visibility
   task.previous = result.state
   task.viaOAuth = viaOAuth
   task.successAt = task.checkedAt = new Date(now).toISOString()
   task.summary = result.summary
   task.error = ''
+}
+
+function interruptConfirmation(task) {
+  if (task.visibility === 'pending') delete task.visibility
+  for (const item of task.previous?.missing || []) {
+    if (item.pending) item.pending = false
+  }
+}
+
+// 仅指定评论明确查无结果时进入此分支。保留原基准及最后成功时间。
+function trackMissingComment(tx,task) {
+  resetFailures(task)
+  task.error = ''
+  if (task.visibility === 'unavailable') {
+    task.summary = '指定评论仍不可见，已保留上次正文'
+    return
+  }
+  if (task.visibility === 'pending') {
+    const event = unavailableComment(task.target,task.previous.text)
+    tx.events.push({...event,kind:'comment',viaOAuth:true})
+    task.visibility = 'unavailable'
+    task.summary = '连续两次未找到指定评论，已保留上次正文'
+  } else {
+    task.visibility = 'pending'
+    task.summary = '指定评论暂不可见，下次检查将再次确认'
+  }
 }
 
 function explanation(e) {
@@ -55,16 +82,19 @@ async function check(env,tx) {
     const task = c[kind]
     if (task.successAt && now-Date.parse(task.successAt) >= lifetime) {
       delete task.previous
+      delete task.visibility
       delete task.successAt
       delete task.summary
     }
     if (!task.enabled || !ready(c,kind)) {
+      interruptConfirmation(task)
       resetFailures(task)
       continue
     }
     task.checkedAt = new Date(now).toISOString()
     if (task.mode === 'latest' && c.members.enabled && c.members.error) {
       // The list failed. No comment read took place, so don't count a second failure.
+      interruptConfirmation(task)
       task.error = '本轮未能确认最新会员视频，保留上次评论基准'
       continue
     }
@@ -78,6 +108,11 @@ async function check(env,tx) {
       record(task,result,now,kind === 'comment' || !c.secrets.apiKey)
       for (const event of result.events) tx.events.push({...event,kind,viaOAuth:task.viaOAuth})
     } catch (e) {
+      if (e.missingComment) {
+        trackMissingComment(tx,task)
+        continue
+      }
+      interruptConfirmation(task)
       // Only the API adapters' sanitized messages may be shown to the owner.
       c[kind].error = explanation(e)
       task.failures = (task.failures || 0) + 1
