@@ -152,6 +152,7 @@ async function backup() {
     'wrangler.json', configFile, urlFile, 'scripts/manage.js', '查看管理口令.cmd',
     'src/password.js', 'public/password.js', 'src/alerts.js', 'src/wechat-sync.js', 'watchdog/Watchdog.gs', 'watchdog/README.md',
     'src/google.js', 'src/index.js', 'src/monitor.js', 'src/push.js', 'src/store.js', 'src/vault.js', 'src/youtube.js', 'src/delivery.js',
+    'src/comment-changes.js',
     'public/_headers', 'public/app.js', 'public/index.html', 'public/icon.svg', 'public/privacy.css', 'public/privacy.html', 'public/style.css'
   ]
   const rules = {

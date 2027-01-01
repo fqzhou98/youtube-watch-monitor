@@ -1,16 +1,16 @@
-# YouTube 监控助手 v4.1.0
+# YouTube 监控助手 v4.1.1
 
 Cloudflare 定时检查 YouTube，发现变化后通知主微信和主邮箱。管理页可以在手机或电脑上打开。关闭网页、退出浏览器或关机后，监控仍会继续。
 
 ## 更新公告
 
-v4.1.0 的微信和邮件提醒先显示变化类型，再显示视频标题、评论正文或修改前后的对比。会员视频优先显示 YouTube 提供的简体中文标题。原本可见的评论连续两次确认不可见时，提醒一次并附上次正文。推送服务会收到这些内容，通知中不再自动附加视频链接。
+v4.1.1 在博主修改评论和指定评论修改的微信、邮件标题里预览首处变化，例如「周六 → 周日」。正文先列出最多 5 处替换、新增或删除，再用【】标出修改前后全文中的变化。大幅改写时可能合并成一段标注。推送服务会收到评论内容，通知不自动附加视频链接。
 
-从 v4.0.0 升级时，在原实例沿用数据库、密钥、授权和基准。详见[更新已有部署](cloud/README.md#换电脑)。
+从 v4.0.0 或 v4.1.0 升级时，在原实例沿用数据库、密钥、授权和基准。请在新版的 `cloud` 目录运行 `npm ci` 安装依赖，详见[更新已有部署](cloud/README.md#换电脑)。
 
 **从 v3 升级**需要在自己的 Cloudflare 账号里部署并重新授权。桌面版的任务、历史记录和登录状态不会自动迁移。云端版无法判断评论是否置顶。需要这项功能的用户仍可下载 [v3.0.1 桌面版](https://github.com/fqzhou98/youtube-watch-monitor/releases/tag/v3.0.1)。
 
-[下载 v4.1.0 源码包](https://github.com/fqzhou98/youtube-watch-monitor/releases/download/v4.1.0/youtube-watch-monitor-4.1.0.zip) · [首次部署](cloud/README.md#首次部署) · [完整更新说明](CHANGELOG.md#v410)
+[下载 v4.1.1 源码包](https://github.com/fqzhou98/youtube-watch-monitor/releases/download/v4.1.1/youtube-watch-monitor-4.1.1.zip) · [首次部署](cloud/README.md#首次部署) · [完整更新说明](CHANGELOG.md#v411)
 
 ## 监控内容
 
