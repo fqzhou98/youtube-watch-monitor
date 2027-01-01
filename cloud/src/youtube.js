@@ -1,3 +1,5 @@
+import {commentChanges} from './comment-changes.js';
+
 const youtube = 'https://www.youtube.com';
 const playlistId = /^UUMO[\w-]{20,40}$/;
 const videoId = /^[\w-]{11}$/;
@@ -63,11 +65,10 @@ async function read(resource, params, headers, fetcher) {
 const normalizeText = text => text.replace(/\s+/g, ' ').trim();
 
 function contentEvent(title, url, text, before) {
-  // 标题只预览最新内容，正文保留完整视频标题或评论对比。
+  if (before) return { title, url, ...commentChanges(before, text) };
   const chars = Array.from(normalizeText(text));
   const preview = chars.length > 36 ? chars.slice(0, 36).join('') + '…' : chars.join('');
-  const body = before ? '修改前\n' + before + '\n\n修改后\n' + text : text;
-  return { title, url, body, preview };
+  return { title, url, body:text, preview };
 }
 
 export function unavailableComment(url, text) {
@@ -214,17 +215,21 @@ async function readAuthor(target, latest, previous, headers, fetcher) {
   const state = {target,videoId:video,owner,comments,missing,recent};
   if (JSON.stringify(state).length > 160000) throw new Error('博主评论过长，保留上次基准。可改用指定评论链接。');
   const unavailable = events.length;
-  let added = 0;
+  const changed = [];
   if (same || (previous && !previous.recent.includes(video))) {
     for (const {id,text} of comments) {
       const before = known.get(id);
       if (before && normalizeText(before) === normalizeText(text)) continue;
-      if (!before) added++;
-      events.push(contentEvent(before ? '博主修改评论' : '博主新增评论', link(id), text, before));
+      changed.push({id,text,before});
     }
   }
   const pending = missing.filter(item => item.pending).length;
-  if (events.length + pending > 20) throw new Error('本轮博主评论变化超过 20 条，请核对目标');
+  if (unavailable + changed.length + pending > 20) throw new Error('本轮博主评论变化超过 20 条，请核对目标');
+  let added = 0;
+  for (const {id,text,before} of changed) {
+    if (!before) added++;
+    events.push(contentEvent(before ? '博主修改评论' : '博主新增评论', link(id), text, before));
+  }
   const summary = events.length ? '博主评论新增 ' + added + ' 条，修改 ' + (events.length-added-unavailable) + ' 条，不可见 ' + unavailable + ' 条。'
     : pending ? '有博主评论暂时不可见，下次检查将再次确认。'
     : !comments.length ? '正在等待博主发布一级评论。'

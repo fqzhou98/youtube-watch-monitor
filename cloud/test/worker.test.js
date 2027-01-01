@@ -371,8 +371,8 @@ test('自动模式按定时器从空基准开始，列表失败不读旧视频�
   await scheduled()
   assert.equal(state.requests.length,4)
   for (const {title,body} of state.requests.slice(2)) {
-    assert.match(title,/^【博主修改评论】改到明早九点/)
-    assert.equal(body,'【博主修改评论】\n修改前\n今晚八点开始直播\n\n修改后\n改到明早九点，进度 50% + 答疑 & 复盘')
+    assert.match(title,/^【博主修改评论】今晚八点开始直播 → 改到明早九点/)
+    assert.equal(body,'【博主修改评论】\n1 处改动\n• 今晚八点开始直播 → 改到明早九点，进度 50% + 答疑 & 复盘\n\n修改前\n【今晚八点开始直播】\n\n修改后\n【改到明早九点，进度 50% + 答疑 & 复盘】')
   }
   state.posts = {}
   await scheduled()
@@ -528,11 +528,11 @@ test('定时建立基准，401 刷新一次，双通道收到修改对比和会�
   for (const channel of ['wechat','email']) {
     const messages = state.requests.filter(r => r.channel === channel)
     const video = messages.find(r => r.body === '【会员新视频】\n'+videoTitle)
-    const edit = messages.find(r => r.body === '【指定评论修改】\n修改前\n原文内容\n\n修改后\n会员新正文')
+    const edit = messages.find(r => r.body === '【指定评论修改】\n1 处改动\n• 原文内容 → 会员新正文\n\n修改前\n【原文内容】\n\n修改后\n【会员新正文】')
     assert.ok(video,'应收到完整的会员视频标题')
     assert.ok(edit,'应收到指定评论修改前后的正文')
     assert.match(video.title, /^【会员新视频】会员直播回放 🎬.*…$/)
-    assert.equal(edit.title, '【指定评论修改】会员新正文')
+    assert.equal(edit.title, '【指定评论修改】原文内容 → 会员新正文')
     assert.doesNotMatch(JSON.stringify(messages),/youtube\.com/)
   }
   t.mock.timers.tick(60000)
@@ -650,7 +650,7 @@ test('指定评论连续两次不可见只提醒一次，失败中断确认，�
   state.text = '重新可见后修改'
   const restored = await check()
   assert.equal(restored.events.length,2)
-  assert.match(restored.events[0].body,/修改前\n原文内容\n\n修改后\n重新可见后修改/)
+  assert.match(restored.events[0].body,/修改前\n【原文内容】\n\n修改后\n【重新可见后修改】/)
   assert.equal(restored.comment.error,'')
 })
 

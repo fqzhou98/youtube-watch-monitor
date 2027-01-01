@@ -45,6 +45,32 @@ const auto = (previous, fetcher, latest = {videoId:a,ownerId:owner}) =>
   observe({kind:'comment',mode:'latest',target:members.target,latest}, previous,
     {accessToken:'member-token',apiKey:'unused-key',fetcher});
 
+test('博主修改长评论时，标题和首段直接给出末尾的改动，基准保留未标注的正文', async () => {
+  const scan = (state, text) => auto(state, () => Response.json({items:[top('author00001',text)]}));
+  const start = '这段说明保持不变。\n'.repeat(1400);
+  const first = await scan(null,start + '开始时间 19:30。');
+  const result = await scan(first.state,start + '开始时间 20:15。');
+  const [edit] = result.events;
+  assert.equal(edit.title,'博主修改评论');
+  assert.equal(edit.preview,'19:30 → 20:15');
+  assert.ok(edit.body.startsWith('1 处改动\n• 19:30 → 20:15\n\n'));
+  assert.ok(edit.body.endsWith('修改前\n'+start+'开始时间 【19:30】。\n\n修改后\n'+start+'开始时间 【20:15】。'));
+  assert.equal(result.state.comments[0].text,start + '开始时间 20:15。');
+  assert.deepEqual((await scan(result.state,start+'开始时间 20:15。')).events,[]);
+});
+
+test('指定评论在同一句修改多个地方，标题显示第一处，正文突出日期、时间、地点和新增文字', async () => {
+  const scan = (previous,text) => observe(comment,previous,{accessToken:'test',fetcher:()=>reply(text)});
+  const before = await scan(null,'本周六上午 10 点在东门集合。');
+  const [edit] = (await scan(before.state,'本周日上午 9 点半在南门集合，雨天顺延。')).events;
+  assert.equal(edit.preview,'周六 → 周日 等 4 处');
+  assert.equal(edit.body,[
+    '4 处改动','• 周六 → 周日','• 10 点 → 9 点半','• 东门 → 南门','• 新增「雨天顺延」','',
+    '修改前','本【周六】上午 【10 点】在【东门】集合。','',
+    '修改后','本【周日】上午 【9 点半】在【南门】集合【，雨天顺延】。'
+  ].join('\n'));
+});
+
 test('自动跟随遇到错误视频、跨频道或截断页保留原记录，短暂不可见的评论恢复后不重复提醒', async () => {
   const item = top('author00001','第一条');
   const first = await auto(null,() => Response.json({items:[item]}));
@@ -263,7 +289,7 @@ test('评论只用会员 Bearer 按编号读纯文本，初次静默，归一化
   assert.deepEqual(same.events, []);
   const edit = await scan('新内容', same.state);
   assert.deepEqual(edit.events, [{
-    title: '指定评论修改', body: '修改前\n原来  内容\n\n修改后\n新内容', preview: '新内容', url: comment.target
+    title: '指定评论修改', body: '1 处改动\n• 原来 → 新\n\n修改前\n【原来】  内容\n\n修改后\n【新】内容', preview: '原来 → 新', url: comment.target
   }]);
   assert.deepEqual((await scan('新内容', edit.state)).events, []);
   assert.equal((await scan('原来 内容', edit.state)).events.length, 1);
